@@ -18,6 +18,7 @@ The application uses **SQLite** (compiled to WebAssembly via sql.js) as a full-f
 | **UI Components** | Tailwind CSS | Styling and responsive design |
 | **Database** | SQLite (sql.js WASM) | Full SQL database in browser |
 | **Persistence** | IndexedDB | Store SQLite binary between sessions |
+| **Encryption** | Web Crypto API (AES-GCM) | Password-based database encryption |
 | **WebAssembly** | Rust + wasm-bindgen | Performance-critical operations |
 | **Build Tool** | Vite | Fast development and bundling |
 
@@ -34,10 +35,12 @@ The application uses **SQLite** (compiled to WebAssembly via sql.js) as a full-f
 │  │                     Vue.js Application                         │  │
 │  │  ┌─────────────┐  ┌─────────────┐  ┌─────────────────┐        │  │
 │  │  │   Views     │  │ Components  │  │  Vue Router     │        │  │
-│  │  │  - Dashboard│  │  - ItemCard │  │  - /dashboard   │        │  │
-│  │  │  - Inventory│  │  - DataTable│  │  - /inventory   │        │  │
-│  │  │  - Reports  │  │  - Charts   │  │  - /reports     │        │  │
-│  │  │  - Settings │  │  - Forms    │  │  - /settings    │        │  │
+│  │  │  - Login    │  │  - ItemCard │  │  - /login       │        │  │
+│  │  │  - Register │  │  - DataTable│  │  - /register    │        │  │
+│  │  │  - Dashboard│  │  - Charts   │  │  - /dashboard   │        │  │
+│  │  │  - Inventory│  │  - Forms    │  │  - /inventory   │        │  │
+│  │  │  - Reports  │  │  - AuthForm │  │  - /reports     │        │  │
+│  │  │  - Settings │  │             │  │  - /settings    │        │  │
 │  │  └─────────────┘  └─────────────┘  └─────────────────┘        │  │
 │  │                          │                                     │  │
 │  │                    ┌─────▼─────┐                               │  │
@@ -66,14 +69,25 @@ The application uses **SQLite** (compiled to WebAssembly via sql.js) as a full-f
 │  │  └─────────────────────────────────────────────────┘    │       │
 │  └──────────────────────────┬──────────────────────────────┘       │
 │                             │                                       │
+│                             ▼                                       │
+│  ┌─────────────────────────────────────────────────────────┐       │
+│  │                  Encryption Layer                        │       │
+│  │  ┌─────────────────────────────────────────────────┐    │       │
+│  │  │           Web Crypto API (AES-256-GCM)          │    │       │
+│  │  │  - PBKDF2 key derivation from password          │    │       │
+│  │  │  - Encrypt database before storage              │    │       │
+│  │  │  - Decrypt on load with user password           │    │       │
+│  │  └─────────────────────────────────────────────────┘    │       │
+│  └──────────────────────────┬──────────────────────────────┘       │
+│                             │                                       │
 │         ┌───────────────────┼───────────────────┐                  │
 │         ▼                                       ▼                  │
 │  ┌─────────────────┐                  ┌─────────────────┐          │
 │  │    IndexedDB    │                  │  File System    │          │
 │  │  (Auto-persist) │                  │  (User Export)  │          │
 │  │                 │                  │                 │          │
-│  │  Stores SQLite  │                  │  .sqlite file   │          │
-│  │  binary blob    │                  │  download/upload│          │
+│  │  Encrypted      │                  │  .sqlite file   │          │
+│  │  SQLite blob    │                  │  (encrypted)    │          │
 │  └─────────────────┘                  └─────────────────┘          │
 │                                                                     │
 └─────────────────────────────────────────────────────────────────────┘
@@ -120,6 +134,186 @@ The application uses **SQLite** (compiled to WebAssembly via sql.js) as a full-f
 | **Data Integrity** | ACID transactions, foreign keys |
 | **Performance** | SQLite query optimizer, indexed searches |
 | **Offline First** | Works completely offline |
+
+---
+
+## Authentication & Database Encryption
+
+### Overview
+
+ListThing uses **local-only authentication** with password-based encryption. There is no server - the password is used to derive an encryption key that protects the SQLite database. Without the correct password, the encrypted database cannot be decrypted.
+
+### Authentication Flow
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│                        First Time Setup                              │
+├─────────────────────────────────────────────────────────────────────┤
+│                                                                      │
+│   User visits app    Check IndexedDB     No database found           │
+│   ──────────────▶   ─────────────────▶  ─────────────────▶          │
+│                                                                      │
+│   Show Registration Page                                             │
+│   ◀──────────────────────────────────────────────────────           │
+│                                                                      │
+│   User enters password + confirm                                     │
+│   ──────────────────────────────────▶                               │
+│                                                                      │
+│   1. Generate random salt                                            │
+│   2. Derive key using PBKDF2 (password + salt)                      │
+│   3. Create empty SQLite database                                    │
+│   4. Encrypt database with derived key                               │
+│   5. Store encrypted blob + salt in IndexedDB                        │
+│   6. Keep derived key in memory (session only)                       │
+│   7. Redirect to Dashboard                                           │
+│                                                                      │
+└─────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────┐
+│                        Returning User Login                          │
+├─────────────────────────────────────────────────────────────────────┤
+│                                                                      │
+│   User visits app    Check IndexedDB     Database found              │
+│   ──────────────▶   ─────────────────▶  ─────────────────▶          │
+│                                                                      │
+│   Show Login Page                                                    │
+│   ◀──────────────────────────────────────────────────────           │
+│                                                                      │
+│   User enters password                                               │
+│   ──────────────────────────────────▶                               │
+│                                                                      │
+│   1. Load salt from IndexedDB                                        │
+│   2. Derive key using PBKDF2 (password + salt)                      │
+│   3. Load encrypted blob from IndexedDB                              │
+│   4. Attempt decryption with derived key                             │
+│   5a. Success: Load SQLite, redirect to Dashboard                    │
+│   5b. Failure: Show "Invalid password" error                         │
+│                                                                      │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+### Encryption Implementation
+
+#### Key Derivation (PBKDF2)
+
+```typescript
+// crypto/keyDerivation.ts
+async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
+  // Import password as raw key material
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits', 'deriveKey']
+  )
+
+  // Derive AES-GCM key using PBKDF2
+  return crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt: salt,
+      iterations: 600000,  // OWASP recommended minimum
+      hash: 'SHA-256'
+    },
+    keyMaterial,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  )
+}
+```
+
+#### Encryption/Decryption (AES-256-GCM)
+
+```typescript
+// crypto/encryption.ts
+async function encryptDatabase(
+  data: Uint8Array, 
+  key: CryptoKey
+): Promise<{ iv: Uint8Array; ciphertext: Uint8Array }> {
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    data
+  )
+  
+  return { iv, ciphertext: new Uint8Array(ciphertext) }
+}
+
+async function decryptDatabase(
+  ciphertext: Uint8Array,
+  iv: Uint8Array,
+  key: CryptoKey
+): Promise<Uint8Array> {
+  const plaintext = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    ciphertext
+  )
+  
+  return new Uint8Array(plaintext)
+}
+```
+
+### IndexedDB Storage Structure
+
+```typescript
+// What gets stored in IndexedDB
+interface EncryptedVault {
+  salt: Uint8Array           // Random salt for PBKDF2 (16 bytes)
+  iv: Uint8Array             // Initialization vector for AES-GCM (12 bytes)
+  encryptedData: Uint8Array  // Encrypted SQLite database binary
+  createdAt: number          // Timestamp of vault creation
+  lastModified: number       // Timestamp of last save
+}
+```
+
+### Security Features
+
+| Feature | Implementation |
+|---------|----------------|
+| **Key Derivation** | PBKDF2 with 600,000 iterations (OWASP 2023) |
+| **Encryption** | AES-256-GCM (authenticated encryption) |
+| **Salt** | Random 128-bit salt per database |
+| **IV** | Random 96-bit IV per encryption operation |
+| **Key Storage** | In-memory only (never persisted) |
+| **Password** | Never stored, only used for key derivation |
+
+### Password Requirements
+
+- Minimum 8 characters
+- At least one uppercase letter
+- At least one lowercase letter  
+- At least one number
+- Strength meter shown during registration
+
+### Session Management
+
+- Encryption key kept in memory during session
+- Auto-lock after configurable inactivity timeout (default: 15 minutes)
+- Lock screen requires password re-entry
+- Browser tab close clears key from memory
+
+### Password Change Flow
+
+```
+1. User enters current password (verify by attempting decrypt)
+2. User enters new password + confirmation
+3. Decrypt database with old key
+4. Generate new salt
+5. Derive new key from new password
+6. Re-encrypt database with new key
+7. Update IndexedDB with new encrypted blob + salt
+```
+
+### Export with Encryption
+
+When exporting the database file:
+- **Encrypted export**: Exports the raw encrypted blob (requires password to use)
+- **Decrypted export**: Exports plain SQLite file (warning shown to user)
 
 ---
 
@@ -352,6 +546,13 @@ ListThing/
 │   │   │   ├── DataTable.vue
 │   │   │   ├── SearchBar.vue
 │   │   │   └── Modal.vue
+│   │   ├── auth/
+│   │   │   ├── LoginForm.vue
+│   │   │   ├── RegisterForm.vue
+│   │   │   ├── PasswordInput.vue
+│   │   │   ├── PasswordStrength.vue
+│   │   │   ├── LockScreen.vue
+│   │   │   └── ChangePasswordForm.vue
 │   │   ├── inventory/
 │   │   │   ├── ItemCard.vue
 │   │   │   ├── ItemForm.vue
@@ -368,17 +569,26 @@ ListThing/
 │   │       ├── ExportButton.vue
 │   │       └── ImportButton.vue
 │   ├── composables/
+│   │   ├── useAuth.ts
 │   │   ├── useDatabase.ts
 │   │   ├── useWasm.ts
 │   │   ├── useSearch.ts
 │   │   └── useExport.ts
+│   ├── crypto/
+│   │   ├── index.ts           # Crypto service entry point
+│   │   ├── keyDerivation.ts   # PBKDF2 key derivation
+│   │   ├── encryption.ts      # AES-GCM encrypt/decrypt
+│   │   └── passwordValidator.ts # Password strength validation
 │   ├── stores/
+│   │   ├── auth.ts            # Authentication state
 │   │   ├── inventory.ts
 │   │   ├── categories.ts
 │   │   ├── suppliers.ts
 │   │   ├── settings.ts
 │   │   └── ui.ts
 │   ├── views/
+│   │   ├── LoginView.vue
+│   │   ├── RegisterView.vue
 │   │   ├── DashboardView.vue
 │   │   ├── InventoryView.vue
 │   │   ├── CategoriesView.vue
@@ -397,7 +607,8 @@ ListThing/
 │   │   │   └── reports.ts
 │   │   └── schema.sql         # Initial schema
 │   ├── router/
-│   │   └── index.ts
+│   │   ├── index.ts
+│   │   └── guards.ts          # Auth navigation guards
 │   ├── types/
 │   │   └── index.ts
 │   ├── utils/
@@ -507,7 +718,19 @@ async function importDatabase(file: File): Promise<void> {
 - [ ] **Implement database service with export/import**
 - [ ] Create base layout components
 
-### Phase 2: Core Inventory Features
+### Phase 2: Authentication & Encryption
+- [ ] **Implement PBKDF2 key derivation (Web Crypto API)**
+- [ ] **Implement AES-256-GCM encryption/decryption**
+- [ ] **Create password validation with strength meter**
+- [ ] **Build Registration page and flow**
+- [ ] **Build Login page and flow**
+- [ ] **Implement encrypted storage in IndexedDB**
+- [ ] **Add auth navigation guards**
+- [ ] **Create lock screen with inactivity timeout**
+- [ ] **Implement password change functionality**
+- [ ] **Add encrypted/decrypted export options**
+
+### Phase 3: Core Inventory Features
 - [ ] Create SQLite schema and migrations
 - [ ] Build item list view with DataTable
 - [ ] Implement item CRUD operations
@@ -515,21 +738,21 @@ async function importDatabase(file: File): Promise<void> {
 - [ ] Implement FTS5 search functionality
 - [ ] Add filtering and sorting
 
-### Phase 3: Category Management
+### Phase 4: Category Management
 - [ ] Implement category queries
 - [ ] Build category tree component
 - [ ] Implement category CRUD
 - [ ] Link items to categories
 - [ ] Add category-based filtering
 
-### Phase 4: Stock Management
+### Phase 5: Stock Management
 - [ ] Implement stock tracking queries
 - [ ] Add stock adjustment feature
 - [ ] Create stock history logging
 - [ ] Build low stock alerts
 - [ ] Add stock movement reports
 
-### Phase 5: WebAssembly Integration
+### Phase 6: WebAssembly Integration
 - [ ] Set up Rust project structure
 - [ ] Implement fuzzy search in Rust
 - [ ] Add analytics calculations
@@ -537,22 +760,22 @@ async function importDatabase(file: File): Promise<void> {
 - [ ] Integrate WASM with Vue app
 - [ ] Add fallback for non-WASM browsers
 
-### Phase 6: Reports & Analytics
+### Phase 7: Reports & Analytics
 - [ ] Build dashboard with key metrics
 - [ ] Create inventory valuation report
 - [ ] Add stock movement charts
 - [ ] Implement category distribution view
 - [ ] Add export functionality (PDF/CSV)
 
-### Phase 7: Data Import/Export
-- [ ] **SQLite file export (download)**
-- [ ] **SQLite file import (upload)**
+### Phase 8: Data Import/Export
+- [ ] **SQLite file export (encrypted/decrypted options)**
+- [ ] **SQLite file import (with password for encrypted files)**
 - [ ] CSV import with validation
 - [ ] JSON import/export
 - [ ] Auto-backup to IndexedDB
 - [ ] Data migration tools
 
-### Phase 8: Polish & PWA
+### Phase 9: Polish & PWA
 - [ ] Add service worker for offline support
 - [ ] Implement PWA manifest
 - [ ] Add keyboard shortcuts
@@ -567,6 +790,17 @@ async function importDatabase(file: File): Promise<void> {
 ### Pinia Store Actions
 
 ```typescript
+// Auth Store
+authStore.register(password: string): Promise<void>
+authStore.login(password: string): Promise<boolean>
+authStore.logout(): void
+authStore.lock(): void
+authStore.unlock(password: string): Promise<boolean>
+authStore.changePassword(currentPassword: string, newPassword: string): Promise<void>
+authStore.isAuthenticated: ComputedRef<boolean>
+authStore.isLocked: ComputedRef<boolean>
+authStore.hasVault: ComputedRef<boolean>  // Check if database exists
+
 // Inventory Store
 inventoryStore.addItem(item: Item): Promise<string>
 inventoryStore.updateItem(id: string, updates: Partial<Item>): Promise<void>
@@ -582,10 +816,40 @@ categoryStore.deleteCategory(id: string): Promise<void>
 categoryStore.getCategoryTree(): ComputedRef<CategoryNode[]>
 
 // Database Store
-databaseStore.exportToFile(): Promise<void>
-databaseStore.importFromFile(file: File): Promise<void>
+databaseStore.exportToFile(encrypted?: boolean): Promise<void>
+databaseStore.importFromFile(file: File, password?: string): Promise<void>
 databaseStore.getStatus(): DatabaseStatus
 databaseStore.getLastSaved(): Date | null
+```
+
+### Crypto Service API
+
+```typescript
+// crypto/index.ts
+interface CryptoService {
+  // Key derivation
+  deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey>
+  generateSalt(): Uint8Array
+  
+  // Encryption
+  encrypt(data: Uint8Array, key: CryptoKey): Promise<EncryptedData>
+  decrypt(encrypted: EncryptedData, key: CryptoKey): Promise<Uint8Array>
+  
+  // Password validation
+  validatePassword(password: string): PasswordValidation
+  getPasswordStrength(password: string): number  // 0-100
+}
+
+interface EncryptedData {
+  iv: Uint8Array
+  ciphertext: Uint8Array
+}
+
+interface PasswordValidation {
+  isValid: boolean
+  errors: string[]
+  strength: number
+}
 ```
 
 ---
@@ -595,12 +859,14 @@ databaseStore.getLastSaved(): Date | null
 | Metric | Target |
 |--------|--------|
 | Initial load time | < 2 seconds |
-| SQLite load from IndexedDB | < 500ms |
+| Key derivation (PBKDF2) | < 1 second |
+| Database decrypt & load | < 1 second |
+| Database encrypt & save | < 500ms |
 | Search response (10k items) | < 100ms |
 | Sort operation (10k items) | < 50ms |
 | Item CRUD operation | < 50ms |
 | Report generation | < 500ms |
-| Database export | < 1 second |
+| Database export (encrypted) | < 1.5 seconds |
 
 ---
 
@@ -617,12 +883,24 @@ databaseStore.getLastSaved(): Date | null
 
 ## Security Considerations
 
+### Encryption & Authentication
+- **Password-based encryption** using PBKDF2 + AES-256-GCM
+- **600,000 PBKDF2 iterations** (OWASP 2023 recommendation)
+- **No password storage** - password only used to derive encryption key
+- **Encryption key in memory only** - never persisted to storage
+- **Auto-lock on inactivity** - configurable timeout (default 15 min)
+- **Authenticated encryption** - AES-GCM provides integrity verification
+
+### Data Protection
 - All data stored locally in browser (IndexedDB)
-- No external API calls (except optional cloud backup)
+- Database encrypted at rest with user's password
+- No external API calls (complete offline operation)
+- Exported files can be encrypted or plain (user choice)
+
+### Input Validation
 - Input sanitization for SQL injection prevention
 - Parameterized queries for all user input
-- Data encryption option for sensitive inventory
-- Exported SQLite files are standard format (can be encrypted separately)
+- Password strength requirements enforced
 
 ---
 
@@ -646,5 +924,6 @@ The exported `.sqlite` file is a standard SQLite 3 database and can be:
 4. **Purchase orders** - Supplier and PO management
 5. **Mobile app** - Native mobile version using Capacitor
 6. **Team collaboration** - Multi-user support with roles
-7. **Encrypted exports** - Password-protected database files
+7. **Biometric unlock** - Fingerprint/Face ID on supported devices
 8. **Incremental backup** - Export only changed data
+9. **Password recovery hints** - Optional encrypted recovery hints
