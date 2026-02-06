@@ -12,14 +12,14 @@ Build a web-based personal items and accounts tracker with a Vue.js UI, Rust/WAS
 
 ## High-Level Architecture
 - UI: Vue 3 SPA (`app/`).
-- Crypto: Rust/WASM module for PBKDF2 + AES-GCM with WebCrypto fallback (`wasm/`, `app/src/crypto.js`).
+- Crypto: Rust/WASM module for Argon2id (preferred) + PBKDF2 fallback, AES-GCM with 96-bit IVs (`wasm/`, `app/src/crypto.js`).
 - Storage: Official SQLite WASM build. Encrypted payloads stored as ciphertext.
 - Export/import: SQLite file download and upload, with merge tools.
 
 ## Phase 0: Architecture & Requirements
 1. Define data model for templates, fields, and records.
 2. Choose SQLite WASM distribution (official build).
-3. Define encryption protocol (salt, KDF params, IV/nonce handling).
+3. Define encryption protocol (Argon2id + PBKDF2 fallback, AES-GCM 96-bit IVs).
 4. Define merge strategies (replace, keep-local, keep-imported, append, field-level merge).
 5. Threat model review (what’s encrypted, what metadata remains).
 
@@ -27,7 +27,7 @@ Build a web-based personal items and accounts tracker with a Vue.js UI, Rust/WAS
 1. Vue app scaffolding and layout.
 2. Template creation and preset loader.
 3. Record creation and display.
-4. Password entry + key derivation (PBKDF2 in WASM or WebCrypto fallback).
+4. Password entry + key derivation (Argon2id in WASM or PBKDF2 fallback).
 5. Encrypted record payloads.
 6. JSON export/import for development validation.
 
@@ -81,6 +81,6 @@ Build a web-based personal items and accounts tracker with a Vue.js UI, Rust/WAS
 - Phase 6: Test coverage and release readiness.
 
 ## Open Decisions
-- KDF parameters (iterations, salt length, algorithm).
-- Merge strategy defaults.
+- Argon2id memory/time profile tuned for browser performance.
+- Merge strategy defaults and future CRDT adoption path.
 - Schema migration approach for future versions.

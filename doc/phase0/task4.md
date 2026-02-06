@@ -9,13 +9,14 @@ Specify how imports are merged and how conflicts are detected and resolved.
 - User-facing merge behaviors
 
 ## Tasks
-1. Define merge modes: replace, keep-local, keep-imported, append.
+1. Define V1 merge modes: replace, keep-local, keep-imported, append.
 2. Define conflict detection rules for templates and records.
-3. Specify field-level conflict resolution strategy (future UI).
-4. Define merge log metadata (timestamp, source filename, summary).
+3. Specify V1 append behavior (ID remap + reference fix-up).
+4. Document CRDT options (Automerge, Yjs) as future work.
+5. Define merge log metadata (timestamp, source filename, summary).
 
 ## Deliverables
-- `doc/phase0/merge-strategy.md` with rules and examples.
+- `doc/phase0/merge-strategy.md` with rules, pros/cons, and rationale.
 
 ## Acceptance Criteria
 - Conflicts are well-defined and deterministic.
