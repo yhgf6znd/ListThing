@@ -8,17 +8,13 @@ Define the canonical data model for templates, fields, and records with versioni
 - Records and encrypted payload structure
 - Metadata and schema versioning
 
-## Inputs
-- `doc/ARCHITECTURE.md` Phase 0
-- UI requirements (custom fields + presets)
-
 ## Tasks
 1. Specify `Template` structure (id, name, fields, source, created_at).
 2. Specify `Field` structure (id, label, type, required?, options?).
 3. Specify `Record` structure (id, template_id, cipher_b64, nonce_b64, created_at).
 4. Specify `Meta` structure (schema_version, created_at, salt_b64, kdf_params).
 5. Decide on field types supported in V1 (text, number, date, secret).
-6. Define payload JSON mapping (field label -> value vs field id -> value).
+6. Define payload JSON mapping (field id -> value).
 
 ## Deliverables
 - `doc/phase0/data-model.md` with definitive structures and JSON examples.

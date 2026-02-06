@@ -1,21 +1,20 @@
 # Phase 0 - Task 2: Select SQLite WASM Distribution
 
 ## Goal
-Choose the SQLite WASM runtime that best fits browser support, licensing, and file export needs.
+Select the official SQLite WASM runtime and document its integration requirements.
 
 ## Scope
-- Evaluate `sql.js` vs official SQLite WASM build.
-- Determine bundling, loading, and performance characteristics.
+- Official SQLite WASM build
+- Bundling and initialization approach
 
 ## Tasks
-1. Compare features: file export/import APIs, WASM size, performance.
-2. Review licensing and redistribution requirements.
-3. Verify Vite + Vue compatibility and bundling approach.
-4. Decide on initialization flow for the chosen distribution.
+1. Confirm official SQLite WASM artifacts and license.
+2. Document bundling approach for Vite.
+3. Define initialization flow for the WASM module.
 
 ## Deliverables
 - `doc/phase0/sqlite-choice.md` with final selection and rationale.
 
 ## Acceptance Criteria
-- Clear selection made with documented tradeoffs.
-- Integration plan includes loader strategy and file export approach.
+- Official SQLite WASM is selected and justified.
+- Initialization plan is documented.
