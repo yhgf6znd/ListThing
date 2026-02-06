@@ -1,22 +1,22 @@
-# Phase 1 - Task 5: JSON Export/Import (Dev)
+# Phase 1 - Task 5: Encrypted Record Payloads
 
 ## Goal
-Provide JSON export/import for development validation before SQLite integration.
+Ensure record values are always encrypted at rest and only decrypted in-memory for display.
 
 ## Scope
-- JSON export
-- JSON import
-- Merge mode selection
+- Encryption on save
+- Decryption on view
+- Payload structure validation
 
 ## Tasks
-1. Export current data model as JSON.
-2. Import JSON with merge mode options.
-3. Validate schema version on import.
-4. Display import results and errors.
+1. Serialize record values as `field_id -> value` JSON.
+2. Encrypt payload with AES-GCM using derived key.
+3. Store only ciphertext + nonce in records.
+4. Decrypt on view; never persist plaintext.
 
 ## Deliverables
-- `doc/phase1/json-io.md` with format specification.
+- `doc/phase1/encrypted-payloads.md` describing payload flow.
 
 ## Acceptance Criteria
-- Exported JSON can recreate app state.
-- Import errors are handled gracefully.
+- No plaintext values are stored.
+- Decryption only occurs after unlock.
