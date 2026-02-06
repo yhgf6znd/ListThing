@@ -1,0 +1,257 @@
+<template>
+  <div class="app">
+    <aside class="sidebar">
+      <h1>ListThing</h1>
+      <p class="muted">Encrypted personal inventory and account tracker.</p>
+
+      <div class="card" style="margin-top: 16px;">
+        <h2>Vault Access</h2>
+        <label for="password">Password</label>
+        <input id="password" type="password" v-model="password" placeholder="Enter or set a password" />
+        <button style="margin-top: 12px;" @click="unlock" :disabled="!password">
+          {{ unlocked ? 'Re-unlock' : 'Unlock' }}
+        </button>
+        <p class="muted" v-if="unlocked">Vault ready. All records are encrypted.</p>
+      </div>
+
+      <div class="card" v-if="unlocked">
+        <h2>Export / Import</h2>
+        <p class="muted">SQLite download is planned; JSON export works today.</p>
+        <button @click="downloadJson">Download JSON Backup</button>
+        <label for="import">Import JSON</label>
+        <input id="import" type="file" accept="application/json" @change="importJson" />
+        <label for="merge">Merge Strategy</label>
+        <select id="merge" v-model="mergeStrategy">
+          <option value="replace">Replace local data</option>
+          <option value="keep-local">Keep local</option>
+          <option value="keep-imported">Use imported</option>
+          <option value="append">Append with new IDs</option>
+        </select>
+        <button class="ghost" style="margin-top: 10px;" @click="openMergeDoc">Merge Options Guide</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <section class="card">
+        <h2>Templates</h2>
+        <p class="muted">Create custom schemas or load a predefined set.</p>
+        <div class="grid">
+          <div>
+            <label>Predefined Templates</label>
+            <select v-model="selectedPreset">
+              <option value="">Select a preset</option>
+              <option v-for="preset in presets" :key="preset.id" :value="preset.id">
+                {{ preset.name }}
+              </option>
+            </select>
+            <button style="margin-top: 10px;" class="secondary" @click="loadPreset" :disabled="!selectedPreset">
+              Load Preset
+            </button>
+          </div>
+          <div>
+            <label>New Template Name</label>
+            <input v-model="newTemplateName" placeholder="e.g. Home Inventory" />
+            <div class="list" style="margin-top: 10px;">
+              <div v-for="(field, index) in newTemplateFields" :key="field.id" class="grid" style="grid-template-columns: 1fr 1fr auto;">
+                <input v-model="field.label" placeholder="Field label" />
+                <select v-model="field.type">
+                  <option value="text">Text</option>
+                  <option value="number">Number</option>
+                  <option value="date">Date</option>
+                  <option value="secret">Secret</option>
+                </select>
+                <button class="ghost" @click="removeField(index)">Remove</button>
+              </div>
+              <button class="secondary" @click="addField">Add Field</button>
+            </div>
+            <button style="margin-top: 10px;" @click="createTemplate" :disabled="!newTemplateName || newTemplateFields.length === 0">
+              Save Template
+            </button>
+          </div>
+        </div>
+        <div class="list" style="margin-top: 16px;">
+          <div v-for="template in templates" :key="template.id" class="tag">
+            {{ template.name }} · {{ template.fields.length }} fields
+          </div>
+        </div>
+      </section>
+
+      <section class="card" v-if="unlocked">
+        <h2>New Record</h2>
+        <label>Template</label>
+        <select v-model="selectedTemplateId">
+          <option value="">Select a template</option>
+          <option v-for="template in templates" :key="template.id" :value="template.id">
+            {{ template.name }}
+          </option>
+        </select>
+        <div v-if="activeTemplate" class="grid" style="margin-top: 12px;">
+          <div v-for="field in activeTemplate.fields" :key="field.id">
+            <label>{{ field.label }}</label>
+            <input v-if="field.type !== 'secret'" :type="field.type === 'date' ? 'date' : 'text'" v-model="newRecord[field.id]" />
+            <input v-else type="password" v-model="newRecord[field.id]" />
+          </div>
+        </div>
+        <button style="margin-top: 12px;" @click="saveRecord" :disabled="!activeTemplate">Save Record</button>
+      </section>
+
+      <section class="card" v-if="unlocked">
+        <h2>Records</h2>
+        <div class="list">
+          <div v-for="record in recordViews" :key="record.id" class="card" style="padding: 14px;">
+            <strong>{{ templateName(record.templateId) }}</strong>
+            <p class="muted">{{ record.createdAt }}</p>
+            <div class="grid" style="margin-top: 8px;">
+              <div v-for="(value, label) in record.values" :key="label">
+                <span class="muted">{{ label }}</span>
+                <div>{{ value || '-' }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed } from 'vue';
+import { initStore } from './db';
+
+const presets = [
+  {
+    id: 'home_inventory',
+    name: 'Home Inventory',
+    fields: [
+      { id: 'item', label: 'Item', type: 'text' },
+      { id: 'serial', label: 'Serial Number', type: 'text' },
+      { id: 'value', label: 'Estimated Value', type: 'number' },
+      { id: 'notes', label: 'Notes', type: 'text' }
+    ]
+  },
+  {
+    id: 'accounts',
+    name: 'Accounts',
+    fields: [
+      { id: 'service', label: 'Service', type: 'text' },
+      { id: 'username', label: 'Username', type: 'text' },
+      { id: 'password', label: 'Password', type: 'secret' },
+      { id: 'url', label: 'URL', type: 'text' }
+    ]
+  }
+];
+
+const password = ref('');
+const unlocked = ref(false);
+const store = ref(null);
+const templates = ref([]);
+const records = ref([]);
+const recordViews = ref([]);
+const mergeStrategy = ref('replace');
+
+const selectedPreset = ref('');
+const newTemplateName = ref('');
+const newTemplateFields = ref([
+  { id: crypto.randomUUID(), label: 'Name', type: 'text' }
+]);
+
+const selectedTemplateId = ref('');
+const newRecord = ref({});
+
+const activeTemplate = computed(() => templates.value.find((t) => t.id === selectedTemplateId.value));
+
+function addField() {
+  newTemplateFields.value.push({ id: crypto.randomUUID(), label: '', type: 'text' });
+}
+
+function removeField(index) {
+  newTemplateFields.value.splice(index, 1);
+}
+
+async function unlock() {
+  store.value = await initStore(password.value);
+  templates.value = store.value.listTemplates();
+  records.value = store.value.listRecords();
+  await refreshRecords();
+  unlocked.value = true;
+}
+
+function loadPreset() {
+  const preset = presets.find((p) => p.id === selectedPreset.value);
+  if (!preset) return;
+  store.value.addTemplate({
+    name: preset.name,
+    fields: preset.fields,
+    source: 'preset'
+  });
+  templates.value = store.value.listTemplates();
+  selectedPreset.value = '';
+}
+
+function createTemplate() {
+  const fields = newTemplateFields.value
+    .filter((f) => f.label.trim())
+    .map((f) => ({ id: f.id, label: f.label.trim(), type: f.type }));
+  if (!fields.length) return;
+  store.value.addTemplate({ name: newTemplateName.value.trim(), fields, source: 'custom' });
+  templates.value = store.value.listTemplates();
+  newTemplateName.value = '';
+  newTemplateFields.value = [{ id: crypto.randomUUID(), label: 'Name', type: 'text' }];
+}
+
+async function saveRecord() {
+  if (!activeTemplate.value) return;
+  const payload = {};
+  activeTemplate.value.fields.forEach((field) => {
+    payload[field.label] = newRecord.value[field.id] || '';
+  });
+  await store.value.addRecord(activeTemplate.value.id, payload);
+  newRecord.value = {};
+  records.value = store.value.listRecords();
+  await refreshRecords();
+}
+
+async function refreshRecords() {
+  const output = [];
+  for (const record of records.value) {
+    const values = await store.value.decryptRecord(record);
+    output.push({
+      id: record.id,
+      templateId: record.templateId,
+      createdAt: record.createdAt,
+      values
+    });
+  }
+  recordViews.value = output;
+}
+
+function templateName(id) {
+  return templates.value.find((t) => t.id === id)?.name || 'Unknown';
+}
+
+function downloadJson() {
+  const json = store.value.exportJson();
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'listthing-backup.json';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function importJson(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  store.value.importJson(text, mergeStrategy.value);
+  templates.value = store.value.listTemplates();
+  records.value = store.value.listRecords();
+  await refreshRecords();
+  event.target.value = '';
+}
+
+function openMergeDoc() {
+  alert('Merge options: replace, keep local, keep imported, or append with new IDs. Field-level conflict resolution is a planned feature.');
+}
+</script>

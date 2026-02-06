@@ -1,0 +1,112 @@
+import { decryptPayload, encryptPayload, randomSaltB64, deriveKey, initCrypto } from './crypto';
+
+const STORAGE_KEY = 'listthing_state_v1';
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function uuid() {
+  return crypto.randomUUID();
+}
+
+function loadState() {
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function saveState(state) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+export async function initStore(password) {
+  await initCrypto();
+  let state = loadState();
+  if (!state) {
+    state = {
+      meta: {
+        saltB64: randomSaltB64(),
+        createdAt: nowIso()
+      },
+      templates: [],
+      records: []
+    };
+    saveState(state);
+  }
+
+  const key = await deriveKey(password, state.meta.saltB64);
+
+  return {
+    getMeta() {
+      return state.meta;
+    },
+    listTemplates() {
+      return [...state.templates];
+    },
+    addTemplate(template) {
+      const full = {
+        id: uuid(),
+        createdAt: nowIso(),
+        ...template
+      };
+      state.templates.push(full);
+      saveState(state);
+      return full;
+    },
+    listRecords() {
+      return [...state.records];
+    },
+    async addRecord(templateId, payload) {
+      const { cipherB64, nonceB64 } = await encryptPayload(key, payload);
+      const record = {
+        id: uuid(),
+        templateId,
+        cipherB64,
+        nonceB64,
+        createdAt: nowIso()
+      };
+      state.records.push(record);
+      saveState(state);
+      return record;
+    },
+    async decryptRecord(record) {
+      return decryptPayload(key, record.cipherB64, record.nonceB64);
+    },
+    exportJson() {
+      return JSON.stringify(state, null, 2);
+    },
+    importJson(json, strategy = 'replace') {
+      const incoming = JSON.parse(json);
+      if (!incoming?.meta || !incoming?.templates || !incoming?.records) {
+        throw new Error('Invalid export format.');
+      }
+      if (strategy === 'replace') {
+        state = incoming;
+      } else if (strategy === 'keep-local') {
+        // no-op
+      } else if (strategy === 'keep-imported') {
+        state = incoming;
+      } else if (strategy === 'append') {
+        const existingIds = new Set(state.templates.map((t) => t.id));
+        const existingRecordIds = new Set(state.records.map((r) => r.id));
+        const remap = new Map();
+        incoming.templates.forEach((t) => {
+          const id = existingIds.has(t.id) ? uuid() : t.id;
+          remap.set(t.id, id);
+          state.templates.push({ ...t, id });
+        });
+        incoming.records.forEach((r) => {
+          const id = existingRecordIds.has(r.id) ? uuid() : r.id;
+          state.records.push({ ...r, id, templateId: remap.get(r.templateId) || r.templateId });
+        });
+      }
+      saveState(state);
+      return state;
+    }
+  };
+}
