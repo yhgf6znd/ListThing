@@ -1,20 +1,22 @@
 <template>
   <div class="app">
     <aside class="sidebar">
-      <h1>ListThing</h1>
-      <p class="muted">Encrypted personal inventory and account tracker.</p>
+      <header>
+        <h1>ListThing</h1>
+        <p class="muted">Encrypted personal inventory and account tracker.</p>
+      </header>
 
-      <div class="card" style="margin-top: 16px;">
+      <section class="card mt-16">
         <h2>Vault Access</h2>
         <label for="password">Password</label>
         <input id="password" type="password" v-model="password" placeholder="Enter or set a password" />
-        <button style="margin-top: 12px;" @click="unlock" :disabled="!password">
+        <button class="mt-12" @click="unlock" :disabled="!password">
           {{ unlocked ? 'Re-unlock' : 'Unlock' }}
         </button>
         <p class="muted" v-if="unlocked">Vault ready. All records are encrypted.</p>
-      </div>
+      </section>
 
-      <div class="card" v-if="unlocked">
+      <section class="card" v-if="unlocked">
         <h2>Export / Import</h2>
         <p class="muted">SQLite download is planned; JSON export works today.</p>
         <button @click="downloadJson">Download JSON Backup</button>
@@ -27,16 +29,16 @@
           <option value="keep-imported">Use imported</option>
           <option value="append">Append with new IDs</option>
         </select>
-        <button class="ghost" style="margin-top: 10px;" @click="openMergeDoc">Merge Options Guide</button>
-      </div>
+        <button class="ghost mt-10" @click="openMergeDoc">Merge Options Guide</button>
+      </section>
     </aside>
 
     <main class="main">
       <section class="card">
         <h2>Templates</h2>
         <p class="muted">Create custom schemas or load a predefined set.</p>
-        <div class="grid">
-          <div>
+        <div class="grid two-col">
+          <div class="stack">
             <label>Predefined Templates</label>
             <select v-model="selectedPreset">
               <option value="">Select a preset</option>
@@ -44,14 +46,14 @@
                 {{ preset.name }}
               </option>
             </select>
-            <button style="margin-top: 10px;" class="secondary" @click="loadPreset" :disabled="!selectedPreset">
+            <button class="secondary mt-10" @click="loadPreset" :disabled="!selectedPreset">
               Load Preset
             </button>
           </div>
-          <div>
+          <div class="stack">
             <label>New Template Name</label>
             <input v-model="newTemplateName" placeholder="e.g. Home Inventory" />
-            <div class="list" style="margin-top: 10px;">
+            <div class="list mt-10">
               <div v-for="(field, index) in newTemplateFields" :key="field.id" class="grid" style="grid-template-columns: 1fr 1fr auto;">
                 <input v-model="field.label" placeholder="Field label" />
                 <select v-model="field.type">
@@ -64,12 +66,12 @@
               </div>
               <button class="secondary" @click="addField">Add Field</button>
             </div>
-            <button style="margin-top: 10px;" @click="createTemplate" :disabled="!newTemplateName || newTemplateFields.length === 0">
+            <button class="mt-10" @click="createTemplate" :disabled="!newTemplateName || newTemplateFields.length === 0">
               Save Template
             </button>
           </div>
         </div>
-        <div class="list" style="margin-top: 16px;">
+        <div class="list mt-16">
           <div v-for="template in templates" :key="template.id" class="tag">
             {{ template.name }} · {{ template.fields.length }} fields
           </div>
@@ -85,23 +87,23 @@
             {{ template.name }}
           </option>
         </select>
-        <div v-if="activeTemplate" class="grid" style="margin-top: 12px;">
+        <div v-if="activeTemplate" class="grid mt-12">
           <div v-for="field in activeTemplate.fields" :key="field.id">
             <label>{{ field.label }}</label>
             <input v-if="field.type !== 'secret'" :type="field.type === 'date' ? 'date' : 'text'" v-model="newRecord[field.id]" />
             <input v-else type="password" v-model="newRecord[field.id]" />
           </div>
         </div>
-        <button style="margin-top: 12px;" @click="saveRecord" :disabled="!activeTemplate">Save Record</button>
+        <button class="mt-12" @click="saveRecord" :disabled="!activeTemplate">Save Record</button>
       </section>
 
       <section class="card" v-if="unlocked">
         <h2>Records</h2>
         <div class="list">
-          <div v-for="record in recordViews" :key="record.id" class="card" style="padding: 14px;">
+          <div v-for="record in recordViews" :key="record.id" class="card compact">
             <strong>{{ templateName(record.templateId) }}</strong>
             <p class="muted">{{ record.createdAt }}</p>
-            <div class="grid" style="margin-top: 8px;">
+            <div class="grid mt-10">
               <div v-for="(value, label) in record.values" :key="label">
                 <span class="muted">{{ label }}</span>
                 <div>{{ value || '-' }}</div>
