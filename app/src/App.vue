@@ -81,26 +81,29 @@
 
       <section class="card" v-if="unlocked">
         <h2>New Record</h2>
-        <label>Template</label>
-        <select v-model="selectedTemplateId">
-          <option value="">Select a template</option>
-          <option v-for="template in templates" :key="template.id" :value="template.id">
-            {{ template.name }}
-          </option>
-        </select>
-        <div v-if="activeTemplate" class="grid mt-12">
-          <div v-for="field in activeTemplate.fields" :key="field.id">
-            <label>{{ field.label }}</label>
-            <input v-if="field.type !== 'secret'" :type="field.type === 'date' ? 'date' : 'text'" v-model="newRecord[field.id]" />
-            <input v-else type="password" v-model="newRecord[field.id]" />
+        <template v-if="templates.length">
+          <label>Template</label>
+          <select v-model="selectedTemplateId">
+            <option value="">Select a template</option>
+            <option v-for="template in templates" :key="template.id" :value="template.id">
+              {{ template.name }}
+            </option>
+          </select>
+          <div v-if="activeTemplate" class="grid mt-12">
+            <div v-for="field in activeTemplate.fields" :key="field.id">
+              <label>{{ field.label }}</label>
+              <input v-if="field.type !== 'secret'" :type="field.type === 'date' ? 'date' : 'text'" v-model="newRecord[field.id]" />
+              <input v-else type="password" v-model="newRecord[field.id]" />
+            </div>
           </div>
-        </div>
-        <button class="mt-12" @click="saveRecord" :disabled="!activeTemplate">Save Record</button>
+          <button class="mt-12" @click="saveRecord" :disabled="!activeTemplate">Save Record</button>
+        </template>
+        <p v-else class="muted">No templates yet. Create one above to start adding records.</p>
       </section>
 
       <section class="card" v-if="unlocked">
         <h2>Records</h2>
-        <div class="list">
+        <div class="list" v-if="recordViews.length">
           <div v-for="record in recordViews" :key="record.id" class="card compact">
             <strong>{{ templateName(record.templateId) }}</strong>
             <p class="muted">{{ record.createdAt }}</p>
@@ -112,6 +115,7 @@
             </div>
           </div>
         </div>
+        <p v-else class="muted">No records saved yet.</p>
       </section>
     </main>
   </div>
