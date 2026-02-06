@@ -76,6 +76,10 @@ p.muted {
     margin: 4px 0 0 0;
 }
 
+p.muted.error {
+    color: #b83a2a;
+}
+
 label {
     display: block;
     font-weight: 600;

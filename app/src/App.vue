@@ -37,6 +37,7 @@
       <section class="card">
         <h2>Templates</h2>
         <p class="muted">Create custom schemas or load a predefined set.</p>
+        <p class="muted error" v-if="templateError">{{ templateError }}</p>
         <div class="grid two-col">
           <div class="stack">
             <label>Predefined Templates</label>
@@ -156,6 +157,7 @@ const newTemplateName = ref('');
 const newTemplateFields = ref([
   { id: crypto.randomUUID(), label: 'Name', type: 'text' }
 ]);
+const templateError = ref('');
 
 const selectedTemplateId = ref('');
 const newRecord = ref({});
@@ -163,10 +165,12 @@ const newRecord = ref({});
 const activeTemplate = computed(() => templates.value.find((t) => t.id === selectedTemplateId.value));
 
 function addField() {
+  templateError.value = '';
   newTemplateFields.value.push({ id: crypto.randomUUID(), label: '', type: 'text' });
 }
 
 function removeField(index) {
+  templateError.value = '';
   newTemplateFields.value.splice(index, 1);
 }
 
@@ -179,6 +183,10 @@ async function unlock() {
 }
 
 function loadPreset() {
+  if (!store.value) {
+    templateError.value = 'Unlock the vault to load presets.';
+    return;
+  }
   const preset = presets.find((p) => p.id === selectedPreset.value);
   if (!preset) return;
   store.value.addTemplate({
@@ -191,14 +199,23 @@ function loadPreset() {
 }
 
 function createTemplate() {
+  if (!store.value) {
+    templateError.value = 'Unlock the vault to save templates.';
+    return;
+  }
   const fields = newTemplateFields.value
     .filter((f) => f.label.trim())
     .map((f) => ({ id: f.id, label: f.label.trim(), type: f.type }));
   if (!fields.length) return;
+  if (templates.value.some((t) => t.name.toLowerCase() === newTemplateName.value.trim().toLowerCase())) {
+    templateError.value = 'Template name already exists.';
+    return;
+  }
   store.value.addTemplate({ name: newTemplateName.value.trim(), fields, source: 'custom' });
   templates.value = store.value.listTemplates();
   newTemplateName.value = '';
   newTemplateFields.value = [{ id: crypto.randomUUID(), label: 'Name', type: 'text' }];
+  templateError.value = '';
 }
 
 async function saveRecord() {
