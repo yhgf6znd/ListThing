@@ -200,20 +200,41 @@ describe("sqlite store", () => {
   it("imports sqlite bytes and refreshes state", async () => {
     const db = makeFakeDb();
     const tempDb = makeFakeDb();
+    const incomingMeta = {
+      schema_version: 1,
+      created_at: "2024-01-01T00:00:00.000Z",
+      salt_b64: "salt",
+      kdf_params: JSON.stringify({ algorithm: "PBKDF2" }),
+    };
+    const incomingTemplates = [
+      {
+        id: "template-1",
+        name: "Imported",
+        source: "custom",
+        created_at: "2024-01-01T00:00:00.000Z",
+        fields_json: JSON.stringify([
+          { id: "field-1", label: "Field", type: "text" },
+        ]),
+      },
+    ];
+    const incomingRecords = [
+      {
+        id: "record-1",
+        template_id: "template-1",
+        cipher_b64: "cipher",
+        nonce_b64: "nonce",
+        created_at: "2024-01-02T00:00:00.000Z",
+      },
+    ];
     const sqlite3 = {
       oo1: {
         DB: vi.fn(() => db),
       },
       capi: {
         sqlite3_deserialize: vi.fn((ptr) => {
-          ptr.__state.meta = [
-            {
-              schema_version: 1,
-              created_at: "2024-01-01T00:00:00.000Z",
-              salt_b64: "salt",
-              kdf_params: JSON.stringify({ algorithm: "PBKDF2" }),
-            },
-          ];
+          ptr.__state.meta = [incomingMeta];
+          ptr.__state.templates = [...incomingTemplates];
+          ptr.__state.records = [...incomingRecords];
           return 0;
         }),
         sqlite3_js_rc_str: vi.fn(() => "SQLITE_OK"),
@@ -230,10 +251,15 @@ describe("sqlite store", () => {
     initSqlite.mockResolvedValue(sqlite3);
 
     const store = await initSqliteStore("password");
-    await store.importSqlite(new Uint8Array([1, 2, 3]));
+    const result = await store.importSqlite(new Uint8Array([1, 2, 3]));
 
     expect(sqlite3.capi.sqlite3_deserialize).toHaveBeenCalled();
     expect(store.getMeta().schema_version).toBe(1);
+    expect(store.listTemplates()).toHaveLength(1);
+    expect(store.listRecords()).toHaveLength(1);
+    expect(result.report.mode).toBe("replace");
+    expect(result.report.templatesAdded).toBe(1);
+    expect(result.report.recordsAdded).toBe(1);
   });
 
   it("rejects sqlite import with unsupported schema", async () => {
@@ -271,6 +297,121 @@ describe("sqlite store", () => {
 
     await expect(store.importSqlite(new Uint8Array([9, 9, 9]))).rejects.toThrow(
       /Unsupported schema version/,
+    );
+  });
+
+  it("keeps local data on keep-local strategy", async () => {
+    const db = makeFakeDb();
+    const tempDb = makeFakeDb();
+    const sqlite3 = {
+      oo1: {
+        DB: vi.fn(() => db),
+      },
+      capi: {
+        sqlite3_deserialize: vi.fn((ptr) => {
+          ptr.__state.meta = [
+            {
+              schema_version: 1,
+              created_at: "2024-01-01T00:00:00.000Z",
+              salt_b64: "salt",
+              kdf_params: JSON.stringify({ algorithm: "PBKDF2" }),
+            },
+          ];
+          return 0;
+        }),
+      },
+      wasm: {
+        allocFromTypedArray: vi.fn(() => 1),
+        dealloc: vi.fn(),
+      },
+    };
+
+    sqlite3.oo1.DB.mockImplementationOnce(() => db).mockImplementationOnce(
+      () => tempDb,
+    );
+    initSqlite.mockResolvedValue(sqlite3);
+
+    const store = await initSqliteStore("password");
+    const beforeTemplates = store.listTemplates().length;
+    const result = await store.importSqlite(new Uint8Array([1]), "keep-local");
+
+    expect(store.listTemplates()).toHaveLength(beforeTemplates);
+    expect(result.report.mode).toBe("keep-local");
+    expect(result.report.templatesAdded).toBe(0);
+  });
+
+  it("appends sqlite data when crypto metadata matches", async () => {
+    const db = makeFakeDb();
+    const tempDb = makeFakeDb();
+    const sqlite3 = {
+      oo1: {
+        DB: vi.fn(() => db),
+      },
+      capi: {
+        sqlite3_deserialize: vi.fn(),
+      },
+      wasm: {
+        allocFromTypedArray: vi.fn(() => 1),
+        dealloc: vi.fn(),
+      },
+    };
+
+    sqlite3.oo1.DB.mockImplementationOnce(() => db).mockImplementationOnce(
+      () => tempDb,
+    );
+    initSqlite.mockResolvedValue(sqlite3);
+
+    const store = await initSqliteStore("password");
+    const existing = store.addTemplate({
+      name: "Existing",
+      source: "custom",
+      fields: [{ id: "field-1", label: "Field", type: "text" }],
+    });
+    await store.addRecord(existing.id, { "field-1": "value" });
+
+    const meta = store.getMeta();
+    sqlite3.capi.sqlite3_deserialize.mockImplementation((ptr) => {
+      ptr.__state.meta = [
+        {
+          schema_version: meta.schema_version,
+          created_at: meta.created_at,
+          salt_b64: meta.salt_b64,
+          kdf_params: JSON.stringify(meta.kdf_params),
+        },
+      ];
+      ptr.__state.templates = [
+        {
+          id: existing.id,
+          name: "Imported",
+          source: "custom",
+          created_at: "2024-01-01T00:00:00.000Z",
+          fields_json: JSON.stringify([
+            { id: "field-1", label: "Field", type: "text" },
+          ]),
+        },
+      ];
+      ptr.__state.records = [
+        {
+          id: "record-imported",
+          template_id: existing.id,
+          cipher_b64: "cipher",
+          nonce_b64: "nonce",
+          created_at: "2024-01-02T00:00:00.000Z",
+        },
+      ];
+      return 0;
+    });
+
+    const result = await store.importSqlite(new Uint8Array([1]), "append");
+
+    expect(result.report.mode).toBe("append");
+    expect(result.report.templatesAdded).toBe(1);
+    expect(result.report.recordsAdded).toBe(1);
+    const templateIds = store.listTemplates().map((t) => t.id);
+    const recordTemplateIds = store.listRecords().map((r) => r.template_id);
+    expect(new Set(templateIds).size).toBe(2);
+    expect(recordTemplateIds.every((id) => templateIds.includes(id))).toBe(
+      true,
     );
   });
 

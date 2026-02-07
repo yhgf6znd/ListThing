@@ -62,6 +62,7 @@
         <p class="muted">Download a SQLite vault or JSON backup.</p>
         <p class="muted error" v-if="exportError">{{ exportError }}</p>
         <p class="muted error" v-if="importError">{{ importError }}</p>
+        <p class="muted" v-if="importReport">{{ importReport }}</p>
         <button @click="downloadSqlite">Download SQLite Vault</button>
         <button @click="downloadJson">Download JSON Backup</button>
         <label for="import-sqlite">Import SQLite Vault</label>
@@ -220,6 +221,7 @@ const newTemplateFields = ref([
 ]);
 const templateError = ref('');
 const importError = ref('');
+const importReport = ref('');
 const exportError = ref('');
 const sqliteStatus = ref('idle');
 const sqliteError = ref('');
@@ -493,6 +495,7 @@ function downloadSqlite() {
 
 async function importJson(event) {
   importError.value = '';
+  importReport.value = '';
   const file = event.target.files[0];
   if (!file) return;
   const text = await file.text();
@@ -501,6 +504,11 @@ async function importJson(event) {
     templates.value = store.value.listTemplates().map(normalizeCategory);
     records.value = store.value.listRecords();
     await refreshRecords();
+    importReport.value = formatImportReport({
+      mode: mergeStrategy.value,
+      templatesAdded: templates.value.length,
+      recordsAdded: records.value.length
+    }, 'JSON');
   } catch (err) {
     importError.value = err?.message || 'Import failed.';
   }
@@ -509,6 +517,7 @@ async function importJson(event) {
 
 async function importSqliteFile(event) {
   importError.value = '';
+  importReport.value = '';
   if (!store.value) {
     importError.value = 'Unlock the vault to import SQLite.';
     return;
@@ -517,14 +526,26 @@ async function importSqliteFile(event) {
   if (!file) return;
   try {
     const buffer = await file.arrayBuffer();
-    await store.value.importSqlite(new Uint8Array(buffer));
+    const result = await store.value.importSqlite(
+      new Uint8Array(buffer),
+      mergeStrategy.value
+    );
     templates.value = store.value.listTemplates().map(normalizeCategory);
     records.value = store.value.listRecords();
     await refreshRecords();
+    importReport.value = formatImportReport(result.report, 'SQLite');
   } catch (err) {
     importError.value = err?.message || 'SQLite import failed.';
   }
   event.target.value = '';
+}
+
+function formatImportReport(report, label) {
+  if (!report) return '';
+  const mode = report.mode || 'replace';
+  const templatesAdded = report.templatesAdded ?? 0;
+  const recordsAdded = report.recordsAdded ?? 0;
+  return `${label} import (${mode}): ${templatesAdded} templates, ${recordsAdded} records.`;
 }
 
 function openMergeDoc() {

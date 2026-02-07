@@ -158,6 +158,27 @@ export async function initSqliteStore(password, options = {}) {
     }
   }
 
+  function validateImportedDb(tempDb) {
+    const metaRow = queryOne(tempDb, META_SELECT_SQL);
+    const hydrated = hydrateMeta(metaRow);
+    if (!hydrated) {
+      throw new Error("Imported database is missing meta table.");
+    }
+    if (hydrated.schema_version !== SCHEMA_VERSION) {
+      throw new Error(`Unsupported schema version: ${hydrated.schema_version}`);
+    }
+    if (!hydrated.salt_b64 || !hydrated.kdf_params) {
+      throw new Error("Missing crypto metadata.");
+    }
+    try {
+      queryAll(tempDb, "SELECT * FROM templates ORDER BY created_at");
+      queryAll(tempDb, "SELECT * FROM records ORDER BY created_at");
+    } catch (err) {
+      throw new Error("Imported database is missing required tables.");
+    }
+    return hydrated;
+  }
+
   return {
     getMeta() {
       return meta;
@@ -328,22 +349,103 @@ export async function initSqliteStore(password, options = {}) {
 
       return { meta, templates, records };
     },
-    async importSqlite(bytes) {
+    async importSqlite(bytes, strategy = "replace") {
       const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
       const tempDb = new sqlite3.oo1.DB(":memory:", "c");
+      let incomingMeta = null;
+      let incomingTemplates = [];
+      let incomingRecords = [];
       try {
         deserializeIntoDb(tempDb, data);
-        const tempMeta = hydrateMeta(queryOne(tempDb, META_SELECT_SQL));
-        if (!tempMeta) {
-          throw new Error("Imported database is missing meta table.");
+        incomingMeta = validateImportedDb(tempDb);
+        incomingTemplates = hydrateTemplates(
+          queryAll(tempDb, "SELECT * FROM templates ORDER BY created_at"),
+        );
+        incomingRecords = hydrateRecords(
+          queryAll(tempDb, "SELECT * FROM records ORDER BY created_at"),
+        );
+
+        if (strategy === "keep-local") {
+          return {
+            meta,
+            templates,
+            records,
+            report: {
+              mode: "keep-local",
+              templatesAdded: 0,
+              recordsAdded: 0,
+            },
+          };
         }
-        if (tempMeta.schema_version !== SCHEMA_VERSION) {
-          throw new Error(
-            `Unsupported schema version: ${tempMeta.schema_version}`,
-          );
+
+        if (strategy === "append") {
+          const metaMatch =
+            incomingMeta.salt_b64 === meta.salt_b64 &&
+            JSON.stringify(incomingMeta.kdf_params) ===
+              JSON.stringify(meta.kdf_params);
+          if (!metaMatch) {
+            throw new Error(
+              "Append requires matching crypto metadata in the imported vault.",
+            );
+          }
+          const existingTemplateIds = new Set(templates.map((t) => t.id));
+          const existingRecordIds = new Set(records.map((r) => r.id));
+          const remap = new Map();
+          let templatesAdded = 0;
+          let recordsAdded = 0;
+
+          incomingTemplates.forEach((t) => {
+            const id = existingTemplateIds.has(t.id) ? uuid() : t.id;
+            remap.set(t.id, id);
+            const full = { ...t, id };
+            exec(
+              db,
+              "INSERT INTO templates (id, name, source, created_at, fields_json) VALUES (?, ?, ?, ?, ?)",
+              [
+                full.id,
+                full.name,
+                full.source,
+                full.created_at,
+                JSON.stringify(full.fields),
+              ],
+            );
+            templates = [...templates, full];
+            templatesAdded += 1;
+          });
+
+          incomingRecords.forEach((r) => {
+            const id = existingRecordIds.has(r.id) ? uuid() : r.id;
+            const templateId = remap.get(r.template_id) || r.template_id;
+            const record = { ...r, id, template_id: templateId };
+            exec(
+              db,
+              "INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at) VALUES (?, ?, ?, ?, ?)",
+              [
+                record.id,
+                record.template_id,
+                record.cipher_b64,
+                record.nonce_b64,
+                record.created_at,
+              ],
+            );
+            records = [...records, record];
+            recordsAdded += 1;
+          });
+
+          return {
+            meta,
+            templates,
+            records,
+            report: {
+              mode: "append",
+              templatesAdded,
+              recordsAdded,
+            },
+          };
         }
-        if (!tempMeta.salt_b64 || !tempMeta.kdf_params) {
-          throw new Error("Missing crypto metadata.");
+
+        if (strategy !== "replace" && strategy !== "keep-imported") {
+          throw new Error(`Unknown merge strategy: ${strategy}`);
         }
       } finally {
         if (typeof tempDb.close === "function") {
@@ -354,7 +456,16 @@ export async function initSqliteStore(password, options = {}) {
       deserializeIntoDb(db, data);
       loadStateFromDb();
       key = await deriveKey(passwordValue, meta.salt_b64);
-      return { meta, templates, records };
+      return {
+        meta,
+        templates,
+        records,
+        report: {
+          mode: strategy,
+          templatesAdded: templates.length,
+          recordsAdded: records.length,
+        },
+      };
     },
   };
 }
