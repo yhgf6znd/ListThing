@@ -41,7 +41,19 @@ Build a web-based personal items and accounts tracker with a Vue.js UI, Rust/WAS
 4. CRUD path for templates and records into SQLite.
 5. Ensure ciphertext only is stored in SQLite; no plaintext fields.
 
-## Phase 3: File Export/Import
+## Phase 3: Onboarding, Auth Gating, and Category Templates
+1. First-run detection and onboarding screen (create account + set password).
+2. Persist a minimal account meta record (created_at, schema_version, salt_b64, kdf_params).
+3. Separate “Create Account” and “Unlock” flows with clear state transitions.
+4. Gate templates/records UI behind successful unlock.
+5. Introduce category presets (e.g., Accounts, Home Inventory, Devices, Memberships).
+6. For each category, define default template fields and required field types.
+7. Allow users to add new categories by cloning a preset template.
+8. Ensure records always reference a template tied to a category.
+9. Add empty states that guide users to create a category/template after onboarding.
+10. UX copy and validation for password creation (confirm + strength hints).
+
+## Phase 4: File Export/Import
 1. SQLite export to `.sqlite` file (download via blob).
 2. Import SQLite file (upload and load into WASM).
 3. Validate schema version before import.
@@ -51,21 +63,21 @@ Build a web-based personal items and accounts tracker with a Vue.js UI, Rust/WAS
    - Keep imported
    - Append with new IDs
 
-## Phase 4: Merge & Conflict Handling
+## Phase 5: Merge & Conflict Handling
 1. Define conflict detection rules (same template ID, same record ID, same field IDs).
 2. Build merge UI to compare records side-by-side.
 3. Allow per-field resolution when conflicts exist.
 4. Track merge decisions and keep a merge log.
 5. Provide “dry run” merge preview.
 
-## Phase 5: UX, Security, and Hardening
+## Phase 6: UX, Security, and Hardening
 1. Add password strength guidance and lock timeout.
 2. Add “re-key” flow to change password (re-encrypt all records).
 3. Improve template editing (rename fields, migrate records).
 4. Add search/filter and tagging.
 5. Add audit/logging for local-only changes.
 
-## Phase 6: Testing & Release
+## Phase 7: Testing & Release
 1. Unit tests for crypto, KDF, and serialization.
 2. Integration tests for SQLite export/import.
 3. UX testing on desktop and mobile.
@@ -75,10 +87,11 @@ Build a web-based personal items and accounts tracker with a Vue.js UI, Rust/WAS
 ## Deliverables Per Phase
 - Phase 1: working UI, encryption, JSON export/import.
 - Phase 2: SQLite storage backend fully functional.
-- Phase 3: SQLite file download/upload.
-- Phase 4: Merge UI and conflict resolution.
-- Phase 5: UX and security improvements.
-- Phase 6: Test coverage and release readiness.
+- Phase 3: onboarding + auth gating + category templates.
+- Phase 4: SQLite file download/upload.
+- Phase 5: Merge UI and conflict resolution.
+- Phase 6: UX and security improvements.
+- Phase 7: Test coverage and release readiness.
 
 ## Open Decisions
 - Argon2id memory/time profile tuned for browser performance.
