@@ -231,7 +231,7 @@ async function saveRecord() {
   if (!activeTemplate.value) return;
   const payload = {};
   activeTemplate.value.fields.forEach((field) => {
-    payload[field.label] = newRecord.value[field.id] || '';
+    payload[field.id] = newRecord.value[field.id] || '';
   });
   await store.value.addRecord(activeTemplate.value.id, payload);
   newRecord.value = {};
@@ -243,11 +243,22 @@ async function refreshRecords() {
   const output = [];
   for (const record of records.value) {
     const values = await store.value.decryptRecord(record);
+    const template = templates.value.find((t) => t.id === record.templateId);
+    const labeledValues = {};
+    if (template?.fields) {
+      template.fields.forEach((field) => {
+        labeledValues[field.label] = values[field.id] ?? '';
+      });
+    } else {
+      Object.entries(values || {}).forEach(([key, value]) => {
+        labeledValues[key] = value;
+      });
+    }
     output.push({
       id: record.id,
       templateId: record.templateId,
       createdAt: record.createdAt,
-      values
+      values: labeledValues
     });
   }
   recordViews.value = output;
