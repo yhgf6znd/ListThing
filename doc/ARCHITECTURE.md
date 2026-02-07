@@ -67,6 +67,7 @@ Detailed task breakdown lives in `doc/phase5`.
 5. Provide “dry run” merge preview.
 
 ## Phase 6: UX, Security, and Hardening
+Detailed task breakdown lives in `doc/phase6`.
 1. Add password strength guidance and lock timeout.
 2. Add “re-key” flow to change password (re-encrypt all records).
 3. Improve template editing (rename fields, migrate records).
