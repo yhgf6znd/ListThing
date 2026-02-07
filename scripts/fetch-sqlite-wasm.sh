@@ -24,12 +24,14 @@ curl -L "$SQLITE_WASM_ZIP_URL" -o "$TMP_DIR/sqlite-wasm.zip"
 unzip -q "$TMP_DIR/sqlite-wasm.zip" -d "$TMP_DIR/sqlite-wasm"
 
 # The snapshot zip contains a directory; locate the sqlite3.js and sqlite3.wasm files.
-SQLITE_DIR=$(find "$TMP_DIR/sqlite-wasm" -maxdepth 2 -type f -name sqlite3.js -print -quit | xargs dirname)
+SQLITE_JS=$(find "$TMP_DIR/sqlite-wasm" -maxdepth 3 -type f -name sqlite3.js -print -quit)
 
-if [[ -z "$SQLITE_DIR" ]]; then
+if [[ -z "$SQLITE_JS" ]]; then
   echo "Could not locate sqlite3.js in the snapshot bundle." >&2
   exit 1
 fi
+
+SQLITE_DIR=$(dirname "$SQLITE_JS")
 
 cp "$SQLITE_DIR/sqlite3.js" "$TARGET_DIR/sqlite3.js"
 cp "$SQLITE_DIR/sqlite3.wasm" "$TARGET_DIR/sqlite3.wasm"
