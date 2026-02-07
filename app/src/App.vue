@@ -99,6 +99,13 @@
             </button>
           </div>
           <div class="stack">
+            <label>Category</label>
+            <select v-model="newTemplateCategory">
+              <option value="custom">Custom</option>
+              <option v-for="category in presets" :key="category.id" :value="category.id">
+                {{ category.name }}
+              </option>
+            </select>
             <label>New Template Name</label>
             <input v-model="newTemplateName" placeholder="e.g. Home Inventory" />
             <div class="list mt-10">
@@ -121,7 +128,7 @@
         </div>
         <div class="list mt-16">
           <div v-for="template in templates" :key="template.id" class="tag">
-            {{ template.name }} · {{ template.fields.length }} fields
+            {{ template.name }} · {{ template.fields.length }} fields · {{ template.category_name || 'Custom' }}
           </div>
         </div>
       </section>
@@ -129,10 +136,17 @@
       <section class="card" v-if="unlocked">
         <h2>New Record</h2>
         <template v-if="templates.length">
-          <label>Template</label>
-          <select v-model="selectedTemplateId">
+          <label>Category</label>
+          <select v-model="selectedCategoryId">
+            <option value="">Select a category</option>
+            <option v-for="category in categories" :key="category.id" :value="category.id">
+              {{ category.name }}
+            </option>
+          </select>
+          <label class="mt-12">Template</label>
+          <select v-model="selectedTemplateId" :disabled="!filteredTemplates.length">
             <option value="">Select a template</option>
-            <option v-for="template in templates" :key="template.id" :value="template.id">
+            <option v-for="template in filteredTemplates" :key="template.id" :value="template.id">
               {{ template.name }}
             </option>
           </select>
@@ -154,6 +168,7 @@
           <div v-for="record in recordViews" :key="record.id" class="card compact">
             <strong>{{ templateName(record.template_id) }}</strong>
             <p class="muted">{{ record.created_at }}</p>
+            <p class="muted">Category: {{ record.category }}</p>
             <div class="grid mt-10">
               <div v-for="(value, label) in record.values" :key="label">
                 <span class="muted">{{ label }}</span>
@@ -169,34 +184,14 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { initSqlite } from './sqlite';
 import { initSqliteStore } from './sqlite-store';
 import { listAccounts, createAccount } from './accounts';
 import { VIEW_STATES } from './auth-state';
+import { CATEGORY_PRESETS, clonePresetTemplate, normalizeCategory } from './categories';
 
-const presets = [
-  {
-    id: 'home_inventory',
-    name: 'Home Inventory',
-    fields: [
-      { id: 'item', label: 'Item', type: 'text' },
-      { id: 'serial', label: 'Serial Number', type: 'text' },
-      { id: 'value', label: 'Estimated Value', type: 'number' },
-      { id: 'notes', label: 'Notes', type: 'text' }
-    ]
-  },
-  {
-    id: 'accounts',
-    name: 'Accounts',
-    fields: [
-      { id: 'service', label: 'Service', type: 'text' },
-      { id: 'username', label: 'Username', type: 'text' },
-      { id: 'password', label: 'Password', type: 'secret' },
-      { id: 'url', label: 'URL', type: 'text' }
-    ]
-  }
-];
+const presets = CATEGORY_PRESETS;
 
 const viewState = ref(VIEW_STATES.LOADING);
 const accounts = ref([]);
@@ -215,6 +210,7 @@ const mergeStrategy = ref('replace');
 
 const selectedPreset = ref('');
 const newTemplateName = ref('');
+const newTemplateCategory = ref('custom');
 const newTemplateFields = ref([
   { id: crypto.randomUUID(), label: 'Name', type: 'text' }
 ]);
@@ -226,9 +222,29 @@ const storeError = ref('');
 const onboardingError = ref('');
 
 const selectedTemplateId = ref('');
+const selectedCategoryId = ref('');
 const newRecord = ref({});
 
 const activeTemplate = computed(() => templates.value.find((t) => t.id === selectedTemplateId.value));
+const categories = computed(() => {
+  const presetOptions = presets.map((preset) => ({ id: preset.id, name: preset.name }));
+  const templateCategories = templates.value.map((template) => normalizeCategory(template));
+  const customOptions = templateCategories.map((template) => ({
+    id: template.category_id,
+    name: template.category_name
+  }));
+  const unique = new Map();
+  [...presetOptions, ...customOptions].forEach((opt) => {
+    if (!unique.has(opt.id)) unique.set(opt.id, opt);
+  });
+  unique.set('custom', { id: 'custom', name: 'Custom' });
+  return Array.from(unique.values());
+});
+
+const filteredTemplates = computed(() => {
+  if (!selectedCategoryId.value) return templates.value;
+  return templates.value.filter((template) => normalizeCategory(template).category_id === selectedCategoryId.value);
+});
 
 async function loadSqlite() {
   sqliteStatus.value = 'loading';
@@ -245,6 +261,11 @@ async function loadSqlite() {
 onMounted(() => {
   loadSqlite();
   refreshAccounts();
+});
+
+watch(selectedCategoryId, () => {
+  selectedTemplateId.value = '';
+  newRecord.value = {};
 });
 
 function refreshAccounts() {
@@ -276,7 +297,7 @@ async function unlock() {
       return;
     }
     store.value = await initSqliteStore(password.value, { dbName: activeAccount.value.db_name });
-    templates.value = store.value.listTemplates();
+    templates.value = store.value.listTemplates().map(normalizeCategory);
     records.value = store.value.listRecords();
     await refreshRecords();
     unlocked.value = true;
@@ -349,17 +370,9 @@ function loadPreset() {
   }
   const preset = presets.find((p) => p.id === selectedPreset.value);
   if (!preset) return;
-  const fields = preset.fields.map((field) => ({
-    id: crypto.randomUUID(),
-    label: field.label,
-    type: field.type
-  }));
-  store.value.addTemplate({
-    name: preset.name,
-    fields,
-    source: 'preset'
-  });
-  templates.value = store.value.listTemplates();
+  const template = clonePresetTemplate(preset);
+  store.value.addTemplate(template);
+  templates.value = store.value.listTemplates().map(normalizeCategory);
   selectedPreset.value = '';
 }
 
@@ -376,10 +389,15 @@ function createTemplate() {
     templateError.value = 'Template name already exists.';
     return;
   }
-  store.value.addTemplate({ name: newTemplateName.value.trim(), fields, source: 'custom' });
-  templates.value = store.value.listTemplates();
+  const categoryPreset = presets.find((preset) => preset.id === newTemplateCategory.value);
+  const category = categoryPreset
+    ? { category_id: categoryPreset.id, category_name: categoryPreset.name }
+    : { category_id: 'custom', category_name: 'Custom' };
+  store.value.addTemplate({ name: newTemplateName.value.trim(), fields, source: 'custom', ...category });
+  templates.value = store.value.listTemplates().map(normalizeCategory);
   newTemplateName.value = '';
   newTemplateFields.value = [{ id: crypto.randomUUID(), label: 'Name', type: 'text' }];
+  newTemplateCategory.value = 'custom';
   templateError.value = '';
 }
 
@@ -414,7 +432,8 @@ async function refreshRecords() {
       id: record.id,
       template_id: record.template_id,
       created_at: record.created_at,
-      values: labeledValues
+      values: labeledValues,
+      category: template?.category_name || 'Custom'
     });
   }
   recordViews.value = output;
@@ -442,7 +461,7 @@ async function importJson(event) {
   const text = await file.text();
   try {
     store.value.importJson(text, mergeStrategy.value);
-    templates.value = store.value.listTemplates();
+    templates.value = store.value.listTemplates().map(normalizeCategory);
     records.value = store.value.listRecords();
     await refreshRecords();
   } catch (err) {
