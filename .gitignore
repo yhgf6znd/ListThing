@@ -1,0 +1,15 @@
+# Node
+node_modules/
+dist/
+*.log
+
+# Rust
+wasm/target/
+wasm/Cargo.lock
+
+# SQLite WASM bundle
+app/public/sqlite3.js
+app/public/sqlite3.wasm
+
+# Rust-generated WASM pkg (local dev build)
+app/public/wasm/pkg/
