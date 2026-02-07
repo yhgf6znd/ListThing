@@ -1,6 +1,12 @@
-import { decryptPayload, encryptPayload, randomSaltB64, deriveKey, initCrypto } from './crypto';
+import {
+  decryptPayload,
+  encryptPayload,
+  randomSaltB64,
+  deriveKey,
+  initCrypto,
+} from "./crypto";
 
-const STORAGE_KEY = 'listthing_state_v1';
+const STORAGE_KEY = "listthing_state_v1";
 
 function nowIso() {
   return new Date().toISOString();
@@ -31,10 +37,10 @@ export async function initStore(password) {
     state = {
       meta: {
         saltB64: randomSaltB64(),
-        createdAt: nowIso()
+        createdAt: nowIso(),
       },
       templates: [],
-      records: []
+      records: [],
     };
     saveState(state);
   }
@@ -52,7 +58,7 @@ export async function initStore(password) {
       const full = {
         id: uuid(),
         createdAt: nowIso(),
-        ...template
+        ...template,
       };
       state.templates.push(full);
       saveState(state);
@@ -65,33 +71,33 @@ export async function initStore(password) {
       const { cipherB64, nonceB64 } = await encryptPayload(key, payload);
       const record = {
         id: uuid(),
-        templateId,
-        cipherB64,
-        nonceB64,
-        createdAt: nowIso()
+        template_id: templateId,
+        cipher_b64: cipherB64,
+        nonce_b64: nonceB64,
+        created_at: nowIso(),
       };
       state.records.push(record);
       saveState(state);
       return record;
     },
     async decryptRecord(record) {
-      return decryptPayload(key, record.cipherB64, record.nonceB64);
+      return decryptPayload(key, record.cipher_b64, record.nonce_b64);
     },
     exportJson() {
       return JSON.stringify(state, null, 2);
     },
-    importJson(json, strategy = 'replace') {
+    importJson(json, strategy = "replace") {
       const incoming = JSON.parse(json);
       if (!incoming?.meta || !incoming?.templates || !incoming?.records) {
-        throw new Error('Invalid export format.');
+        throw new Error("Invalid export format.");
       }
-      if (strategy === 'replace') {
+      if (strategy === "replace") {
         state = incoming;
-      } else if (strategy === 'keep-local') {
+      } else if (strategy === "keep-local") {
         // no-op
-      } else if (strategy === 'keep-imported') {
+      } else if (strategy === "keep-imported") {
         state = incoming;
-      } else if (strategy === 'append') {
+      } else if (strategy === "append") {
         const existingIds = new Set(state.templates.map((t) => t.id));
         const existingRecordIds = new Set(state.records.map((r) => r.id));
         const remap = new Map();
@@ -102,11 +108,15 @@ export async function initStore(password) {
         });
         incoming.records.forEach((r) => {
           const id = existingRecordIds.has(r.id) ? uuid() : r.id;
-          state.records.push({ ...r, id, templateId: remap.get(r.templateId) || r.templateId });
+          state.records.push({
+            ...r,
+            id,
+            templateId: remap.get(r.templateId) || r.templateId,
+          });
         });
       }
       saveState(state);
       return state;
-    }
+    },
   };
 }
