@@ -1,13 +1,24 @@
-import { decryptPayload, encryptPayload, randomSaltB64, deriveKey, initCrypto } from './crypto';
-import { initSqlite } from './sqlite';
-import { SCHEMA_DDL, SCHEMA_VERSION, META_SELECT_SQL, buildMetaInsert } from './sqlite-schema';
+import {
+  decryptPayload,
+  encryptPayload,
+  randomSaltB64,
+  deriveKey,
+  initCrypto,
+} from "./crypto";
+import { initSqlite } from "./sqlite";
+import {
+  SCHEMA_DDL,
+  SCHEMA_VERSION,
+  META_SELECT_SQL,
+  buildMetaInsert,
+} from "./sqlite-schema";
 
 const DEFAULT_KDF_PARAMS = {
-  algorithm: 'PBKDF2',
-  hash: 'SHA-256',
+  algorithm: "PBKDF2",
+  hash: "SHA-256",
   iterations: 120000,
   salt_bytes: 16,
-  key_bytes: 32
+  key_bytes: 32,
 };
 
 function nowIso() {
@@ -23,7 +34,9 @@ function exec(db, sql, bind = []) {
 }
 
 function queryAll(db, sql, bind = []) {
-  return db.exec({ sql, bind, rowMode: 'object', returnValue: 'resultRows' }) || [];
+  return (
+    db.exec({ sql, bind, rowMode: "object", returnValue: "resultRows" }) || []
+  );
 }
 
 function queryOne(db, sql, bind = []) {
@@ -38,7 +51,7 @@ async function ensureSchema(db) {
       schema_version: SCHEMA_VERSION,
       created_at: nowIso(),
       salt_b64: randomSaltB64(),
-      kdf_params: { ...DEFAULT_KDF_PARAMS }
+      kdf_params: { ...DEFAULT_KDF_PARAMS },
     };
     const insert = buildMetaInsert(meta);
     exec(db, insert.sql, insert.params);
@@ -48,7 +61,7 @@ async function ensureSchema(db) {
     schema_version: metaRow.schema_version,
     created_at: metaRow.created_at,
     salt_b64: metaRow.salt_b64,
-    kdf_params: JSON.parse(metaRow.kdf_params)
+    kdf_params: JSON.parse(metaRow.kdf_params),
   };
 }
 
@@ -58,7 +71,7 @@ function hydrateTemplates(rows) {
     name: row.name,
     source: row.source,
     created_at: row.created_at,
-    fields: JSON.parse(row.fields_json)
+    fields: JSON.parse(row.fields_json),
   }));
 }
 
@@ -68,21 +81,26 @@ function hydrateRecords(rows) {
     template_id: row.template_id,
     cipher_b64: row.cipher_b64,
     nonce_b64: row.nonce_b64,
-    created_at: row.created_at
+    created_at: row.created_at,
   }));
 }
 
-export async function initSqliteStore(password) {
+export async function initSqliteStore(password, options = {}) {
   await initCrypto();
   const sqlite3 = await initSqlite();
   if (!sqlite3?.oo1?.DB) {
-    throw new Error('SQLite WASM module is not available.');
+    throw new Error("SQLite WASM module is not available.");
   }
-  const db = new sqlite3.oo1.DB('listthing.sqlite', 'c');
+  const dbName = options.dbName || "listthing.sqlite";
+  const db = new sqlite3.oo1.DB(dbName, "c");
 
   let meta = await ensureSchema(db);
-  let templates = hydrateTemplates(queryAll(db, 'SELECT * FROM templates ORDER BY created_at'));
-  let records = hydrateRecords(queryAll(db, 'SELECT * FROM records ORDER BY created_at'));
+  let templates = hydrateTemplates(
+    queryAll(db, "SELECT * FROM templates ORDER BY created_at"),
+  );
+  let records = hydrateRecords(
+    queryAll(db, "SELECT * FROM records ORDER BY created_at"),
+  );
 
   const key = await deriveKey(password, meta.salt_b64);
 
@@ -97,12 +115,18 @@ export async function initSqliteStore(password) {
       const full = {
         id: uuid(),
         created_at: nowIso(),
-        ...template
+        ...template,
       };
       exec(
         db,
-        'INSERT INTO templates (id, name, source, created_at, fields_json) VALUES (?, ?, ?, ?, ?)',
-        [full.id, full.name, full.source, full.created_at, JSON.stringify(full.fields)]
+        "INSERT INTO templates (id, name, source, created_at, fields_json) VALUES (?, ?, ?, ?, ?)",
+        [
+          full.id,
+          full.name,
+          full.source,
+          full.created_at,
+          JSON.stringify(full.fields),
+        ],
       );
       templates = [...templates, full];
       return full;
@@ -117,12 +141,18 @@ export async function initSqliteStore(password) {
         template_id: templateId,
         cipher_b64: cipherB64,
         nonce_b64: nonceB64,
-        created_at: nowIso()
+        created_at: nowIso(),
       };
       exec(
         db,
-        'INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at) VALUES (?, ?, ?, ?, ?)',
-        [record.id, record.template_id, record.cipher_b64, record.nonce_b64, record.created_at]
+        "INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at) VALUES (?, ?, ?, ?, ?)",
+        [
+          record.id,
+          record.template_id,
+          record.cipher_b64,
+          record.nonce_b64,
+          record.created_at,
+        ],
       );
       records = [...records, record];
       return record;
@@ -133,44 +163,50 @@ export async function initSqliteStore(password) {
     exportJson() {
       return JSON.stringify({ meta, templates, records }, null, 2);
     },
-    importJson(json, strategy = 'replace') {
+    importJson(json, strategy = "replace") {
       const incoming = JSON.parse(json);
-      if (!incoming?.meta || !Array.isArray(incoming.templates) || !Array.isArray(incoming.records)) {
-        throw new Error('Invalid export format.');
+      if (
+        !incoming?.meta ||
+        !Array.isArray(incoming.templates) ||
+        !Array.isArray(incoming.records)
+      ) {
+        throw new Error("Invalid export format.");
       }
       if (incoming.meta.schema_version !== SCHEMA_VERSION) {
-        throw new Error(`Unsupported schema version: ${incoming.meta.schema_version}`);
+        throw new Error(
+          `Unsupported schema version: ${incoming.meta.schema_version}`,
+        );
       }
       if (!incoming.meta.salt_b64 || !incoming.meta.kdf_params) {
-        throw new Error('Missing crypto metadata.');
+        throw new Error("Missing crypto metadata.");
       }
 
-      if (strategy === 'replace' || strategy === 'keep-imported') {
-        exec(db, 'DELETE FROM templates');
-        exec(db, 'DELETE FROM records');
-        exec(db, 'DELETE FROM meta');
+      if (strategy === "replace" || strategy === "keep-imported") {
+        exec(db, "DELETE FROM templates");
+        exec(db, "DELETE FROM records");
+        exec(db, "DELETE FROM meta");
         const insert = buildMetaInsert(incoming.meta);
         exec(db, insert.sql, insert.params);
         incoming.templates.forEach((t) => {
           exec(
             db,
-            'INSERT INTO templates (id, name, source, created_at, fields_json) VALUES (?, ?, ?, ?, ?)',
-            [t.id, t.name, t.source, t.created_at, JSON.stringify(t.fields)]
+            "INSERT INTO templates (id, name, source, created_at, fields_json) VALUES (?, ?, ?, ?, ?)",
+            [t.id, t.name, t.source, t.created_at, JSON.stringify(t.fields)],
           );
         });
         incoming.records.forEach((r) => {
           exec(
             db,
-            'INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at) VALUES (?, ?, ?, ?, ?)',
-            [r.id, r.template_id, r.cipher_b64, r.nonce_b64, r.created_at]
+            "INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at) VALUES (?, ?, ?, ?, ?)",
+            [r.id, r.template_id, r.cipher_b64, r.nonce_b64, r.created_at],
           );
         });
         meta = incoming.meta;
         templates = incoming.templates;
         records = incoming.records;
-      } else if (strategy === 'keep-local') {
+      } else if (strategy === "keep-local") {
         // no-op
-      } else if (strategy === 'append') {
+      } else if (strategy === "append") {
         const existingIds = new Set(templates.map((t) => t.id));
         const existingRecordIds = new Set(records.map((r) => r.id));
         const remap = new Map();
@@ -180,8 +216,14 @@ export async function initSqliteStore(password) {
           const full = { ...t, id };
           exec(
             db,
-            'INSERT INTO templates (id, name, source, created_at, fields_json) VALUES (?, ?, ?, ?, ?)',
-            [full.id, full.name, full.source, full.created_at, JSON.stringify(full.fields)]
+            "INSERT INTO templates (id, name, source, created_at, fields_json) VALUES (?, ?, ?, ?, ?)",
+            [
+              full.id,
+              full.name,
+              full.source,
+              full.created_at,
+              JSON.stringify(full.fields),
+            ],
           );
           templates = [...templates, full];
         });
@@ -191,8 +233,14 @@ export async function initSqliteStore(password) {
           const record = { ...r, id, template_id: templateId };
           exec(
             db,
-            'INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at) VALUES (?, ?, ?, ?, ?)',
-            [record.id, record.template_id, record.cipher_b64, record.nonce_b64, record.created_at]
+            "INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at) VALUES (?, ?, ?, ?, ?)",
+            [
+              record.id,
+              record.template_id,
+              record.cipher_b64,
+              record.nonce_b64,
+              record.created_at,
+            ],
           );
           records = [...records, record];
         });
@@ -201,6 +249,6 @@ export async function initSqliteStore(password) {
       }
 
       return { meta, templates, records };
-    }
+    },
   };
 }

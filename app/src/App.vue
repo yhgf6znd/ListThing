@@ -6,13 +6,43 @@
         <p class="muted">Encrypted personal inventory and account tracker.</p>
       </header>
 
-      <section class="card mt-16">
-        <h2>Vault Access</h2>
+      <section class="card mt-16" v-if="viewState === 'onboarding'">
+        <h2>Create Account</h2>
+        <label for="account-name">Account Name</label>
+        <input id="account-name" v-model="accountName" placeholder="e.g. Personal Vault" />
         <label for="password">Password</label>
-        <input id="password" type="password" v-model="password" placeholder="Enter or set a password" />
+        <input id="password" type="password" v-model="password" placeholder="Create a password" />
+        <label for="password-confirm">Confirm Password</label>
+        <input id="password-confirm" type="password" v-model="passwordConfirm" placeholder="Confirm password" />
+        <button class="mt-12" @click="submitOnboarding" :disabled="!accountName || !password || !passwordConfirm">
+          Create Account
+        </button>
+        <p class="muted error" v-if="onboardingError">{{ onboardingError }}</p>
+      </section>
+
+      <section class="card mt-16" v-else-if="viewState === 'select'">
+        <h2>Select Account</h2>
+        <p class="muted">Choose a vault or create a new one.</p>
+        <div class="list mt-12">
+          <button v-for="acct in accounts" :key="acct.id" class="secondary" @click="selectAccount(acct.id)">
+            {{ acct.name }}
+          </button>
+        </div>
+        <button class="mt-12" @click="beginCreateAccount">Create New Account</button>
+      </section>
+
+      <section class="card mt-16" v-else>
+        <h2>Vault Access</h2>
+        <p class="muted" v-if="activeAccount">Active: {{ activeAccount.name }}</p>
+        <label for="password">Password</label>
+        <input id="password" type="password" v-model="password" placeholder="Enter password to unlock" />
         <button class="mt-12" @click="unlock" :disabled="!password">
           {{ unlocked ? 'Re-unlock' : 'Unlock' }}
         </button>
+        <div class="row mt-10">
+          <button class="ghost" @click="lockVault" v-if="unlocked">Lock</button>
+          <button class="ghost" @click="switchAccount" v-if="accounts.length">Switch Account</button>
+        </div>
         <p class="muted error" v-if="storeError">{{ storeError }}</p>
         <p class="muted" v-if="unlocked">Vault ready. All records are encrypted.</p>
       </section>
@@ -46,7 +76,7 @@
     </aside>
 
     <main class="main">
-      <section class="card">
+      <section class="card" v-if="unlocked">
         <h2>Templates</h2>
         <p class="muted">Create custom schemas or load a predefined set.</p>
         <p class="muted error" v-if="templateError">{{ templateError }}</p>
@@ -137,6 +167,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { initSqlite } from './sqlite';
 import { initSqliteStore } from './sqlite-store';
+import { listAccounts, createAccount } from './accounts';
 
 const presets = [
   {
@@ -161,7 +192,14 @@ const presets = [
   }
 ];
 
+const viewState = ref('loading'); // loading | onboarding | select | locked | unlocked
+const accounts = ref([]);
+const activeAccountId = ref('');
+const activeAccount = computed(() => accounts.value.find((acct) => acct.id === activeAccountId.value));
+
 const password = ref('');
+const passwordConfirm = ref('');
+const accountName = ref('');
 const unlocked = ref(false);
 const store = ref(null);
 const templates = ref([]);
@@ -179,6 +217,7 @@ const importError = ref('');
 const sqliteStatus = ref('idle');
 const sqliteError = ref('');
 const storeError = ref('');
+const onboardingError = ref('');
 
 const selectedTemplateId = ref('');
 const newRecord = ref({});
@@ -199,7 +238,19 @@ async function loadSqlite() {
 
 onMounted(() => {
   loadSqlite();
+  refreshAccounts();
 });
+
+function refreshAccounts() {
+  accounts.value = listAccounts();
+  if (!accounts.value.length) {
+    viewState.value = 'onboarding';
+  } else if (!activeAccountId.value) {
+    viewState.value = 'select';
+  } else {
+    viewState.value = unlocked.value ? 'unlocked' : 'locked';
+  }
+}
 
 function addField() {
   templateError.value = '';
@@ -214,16 +265,75 @@ function removeField(index) {
 async function unlock() {
   storeError.value = '';
   try {
-    store.value = await initSqliteStore(password.value);
+    if (!activeAccount.value) {
+      storeError.value = 'Select an account to unlock.';
+      return;
+    }
+    store.value = await initSqliteStore(password.value, { dbName: activeAccount.value.db_name });
     templates.value = store.value.listTemplates();
     records.value = store.value.listRecords();
     await refreshRecords();
     unlocked.value = true;
+    viewState.value = 'unlocked';
   } catch (err) {
     store.value = null;
     unlocked.value = false;
+    viewState.value = 'locked';
     storeError.value = err?.message || 'Failed to initialize SQLite storage.';
   }
+}
+
+function beginCreateAccount() {
+  onboardingError.value = '';
+  accountName.value = '';
+  password.value = '';
+  passwordConfirm.value = '';
+  viewState.value = 'onboarding';
+}
+
+async function submitOnboarding() {
+  onboardingError.value = '';
+  if (!accountName.value.trim()) {
+    onboardingError.value = 'Account name is required.';
+    return;
+  }
+  if (!password.value) {
+    onboardingError.value = 'Password is required.';
+    return;
+  }
+  if (password.value.length < 8) {
+    onboardingError.value = 'Password must be at least 8 characters.';
+    return;
+  }
+  if (password.value !== passwordConfirm.value) {
+    onboardingError.value = 'Passwords do not match.';
+    return;
+  }
+  const account = createAccount({ name: accountName.value.trim() });
+  accounts.value = listAccounts();
+  activeAccountId.value = account.id;
+  await unlock();
+}
+
+function selectAccount(id) {
+  activeAccountId.value = id;
+  unlocked.value = false;
+  store.value = null;
+  viewState.value = 'locked';
+}
+
+function lockVault() {
+  unlocked.value = false;
+  store.value = null;
+  password.value = '';
+  passwordConfirm.value = '';
+  viewState.value = activeAccountId.value ? 'locked' : 'select';
+}
+
+function switchAccount() {
+  lockVault();
+  activeAccountId.value = '';
+  viewState.value = 'select';
 }
 
 function loadPreset() {
