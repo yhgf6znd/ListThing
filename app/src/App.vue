@@ -19,6 +19,7 @@
       <section class="card" v-if="unlocked">
         <h2>Export / Import</h2>
         <p class="muted">SQLite download is planned; JSON export works today.</p>
+        <p class="muted error" v-if="importError">{{ importError }}</p>
         <button @click="downloadJson">Download JSON Backup</button>
         <label for="import">Import JSON</label>
         <input id="import" type="file" accept="application/json" @change="importJson" />
@@ -162,6 +163,7 @@ const newTemplateFields = ref([
   { id: crypto.randomUUID(), label: 'Name', type: 'text' }
 ]);
 const templateError = ref('');
+const importError = ref('');
 
 const selectedTemplateId = ref('');
 const newRecord = ref({});
@@ -280,13 +282,18 @@ function downloadJson() {
 }
 
 async function importJson(event) {
+  importError.value = '';
   const file = event.target.files[0];
   if (!file) return;
   const text = await file.text();
-  store.value.importJson(text, mergeStrategy.value);
-  templates.value = store.value.listTemplates();
-  records.value = store.value.listRecords();
-  await refreshRecords();
+  try {
+    store.value.importJson(text, mergeStrategy.value);
+    templates.value = store.value.listTemplates();
+    records.value = store.value.listRecords();
+    await refreshRecords();
+  } catch (err) {
+    importError.value = err?.message || 'Import failed.';
+  }
   event.target.value = '';
 }
 

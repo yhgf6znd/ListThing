@@ -38,27 +38,51 @@ function saveState(state) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
-function normalizeMeta(meta) {
-  if (!meta) return meta;
-  if (meta.salt_b64) {
-    return {
-      schema_version: meta.schema_version ?? SCHEMA_VERSION,
-      created_at: meta.created_at ?? meta.createdAt ?? nowIso(),
-      salt_b64: meta.salt_b64,
-      kdf_params: meta.kdf_params ?? { ...DEFAULT_KDF_PARAMS },
-    };
+function normalizeState(state) {
+  if (!state || !state.meta) return state;
+  if (state.meta.salt_b64) {
+    if (state.meta.schema_version == null) {
+      state.meta.schema_version = SCHEMA_VERSION;
+    }
+    if (!state.meta.kdf_params) {
+      state.meta.kdf_params = { ...DEFAULT_KDF_PARAMS };
+    }
+    return state;
   }
-  return {
-    schema_version: meta.schema_version ?? SCHEMA_VERSION,
-    created_at: meta.created_at ?? meta.createdAt ?? nowIso(),
-    salt_b64: meta.saltB64,
-    kdf_params: meta.kdf_params ?? { ...DEFAULT_KDF_PARAMS },
+  const meta = state.meta;
+  const normalized = {
+    meta: {
+      schema_version: meta.schema_version ?? SCHEMA_VERSION,
+      created_at: meta.created_at || meta.createdAt || nowIso(),
+      salt_b64: meta.salt_b64 || meta.saltB64,
+      kdf_params: meta.kdf_params || { ...DEFAULT_KDF_PARAMS },
+    },
+    templates: Array.isArray(state.templates)
+      ? state.templates.map((t) => ({
+          ...t,
+          created_at: t.created_at || t.createdAt,
+        }))
+      : [],
+    records: Array.isArray(state.records)
+      ? state.records.map((r) => ({
+          ...r,
+          template_id: r.template_id || r.templateId,
+          cipher_b64: r.cipher_b64 || r.cipherB64,
+          nonce_b64: r.nonce_b64 || r.nonceB64,
+          created_at: r.created_at || r.createdAt,
+        }))
+      : [],
   };
+  return normalized;
 }
 
 export async function initStore(password) {
   await initCrypto();
   let state = loadState();
+  state = normalizeState(state);
+  if (state) {
+    saveState(state);
+  }
   if (!state) {
     state = {
       meta: {
@@ -70,9 +94,6 @@ export async function initStore(password) {
       templates: [],
       records: [],
     };
-    saveState(state);
-  } else {
-    state.meta = normalizeMeta(state.meta);
     saveState(state);
   }
 
@@ -88,7 +109,7 @@ export async function initStore(password) {
     addTemplate(template) {
       const full = {
         id: uuid(),
-        createdAt: nowIso(),
+        created_at: nowIso(),
         ...template,
       };
       state.templates.push(full);
@@ -119,8 +140,20 @@ export async function initStore(password) {
     },
     importJson(json, strategy = "replace") {
       const incoming = JSON.parse(json);
-      if (!incoming?.meta || !incoming?.templates || !incoming?.records) {
+      if (
+        !incoming?.meta ||
+        !Array.isArray(incoming.templates) ||
+        !Array.isArray(incoming.records)
+      ) {
         throw new Error("Invalid export format.");
+      }
+      if (incoming.meta.schema_version !== SCHEMA_VERSION) {
+        throw new Error(
+          `Unsupported schema version: ${incoming.meta.schema_version}`,
+        );
+      }
+      if (!incoming.meta.salt_b64 || !incoming.meta.kdf_params) {
+        throw new Error("Missing crypto metadata.");
       }
       if (strategy === "replace") {
         state = incoming;
@@ -139,12 +172,11 @@ export async function initStore(password) {
         });
         incoming.records.forEach((r) => {
           const id = existingRecordIds.has(r.id) ? uuid() : r.id;
-          state.records.push({
-            ...r,
-            id,
-            template_id: remap.get(r.template_id) || r.template_id,
-          });
+          const templateId = remap.get(r.template_id) || r.template_id;
+          state.records.push({ ...r, id, template_id: templateId });
         });
+      } else {
+        throw new Error(`Unknown merge strategy: ${strategy}`);
       }
       saveState(state);
       return state;
