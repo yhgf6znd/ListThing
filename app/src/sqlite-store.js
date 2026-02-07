@@ -163,6 +163,30 @@ export async function initSqliteStore(password, options = {}) {
     exportJson() {
       return JSON.stringify({ meta, templates, records }, null, 2);
     },
+    exportSqlite() {
+      let byteArray = null;
+      if (typeof db.export === "function") {
+        const exported = db.export();
+        if (exported instanceof Uint8Array) {
+          byteArray = exported;
+        } else if (exported?.byteArray instanceof Uint8Array) {
+          byteArray = exported.byteArray;
+        }
+      }
+      if (!byteArray && sqlite3?.capi?.sqlite3_js_db_export) {
+        const exported = sqlite3.capi.sqlite3_js_db_export(db.pointer);
+        if (exported) {
+          byteArray =
+            exported instanceof Uint8Array
+              ? exported
+              : new Uint8Array(exported);
+        }
+      }
+      if (!byteArray) {
+        throw new Error("SQLite export is not available in this build.");
+      }
+      return new Uint8Array(byteArray);
+    },
     importJson(json, strategy = "replace") {
       const incoming = JSON.parse(json);
       if (

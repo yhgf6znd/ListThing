@@ -59,8 +59,10 @@
 
       <section class="card" v-if="unlocked">
         <h2>Export / Import</h2>
-        <p class="muted">SQLite download is planned; JSON export works today.</p>
+        <p class="muted">Download a SQLite vault or JSON backup.</p>
+        <p class="muted error" v-if="exportError">{{ exportError }}</p>
         <p class="muted error" v-if="importError">{{ importError }}</p>
+        <button @click="downloadSqlite">Download SQLite Vault</button>
         <button @click="downloadJson">Download JSON Backup</button>
         <label for="import">Import JSON</label>
         <input id="import" type="file" accept="application/json" @change="importJson" />
@@ -216,6 +218,7 @@ const newTemplateFields = ref([
 ]);
 const templateError = ref('');
 const importError = ref('');
+const exportError = ref('');
 const sqliteStatus = ref('idle');
 const sqliteError = ref('');
 const storeError = ref('');
@@ -444,6 +447,7 @@ function templateName(id) {
 }
 
 function downloadJson() {
+  exportError.value = '';
   const json = store.value.exportJson();
   const blob = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -452,6 +456,37 @@ function downloadJson() {
   a.download = 'listthing-backup.json';
   a.click();
   URL.revokeObjectURL(url);
+}
+
+function safeFileName(value) {
+  const trimmed = (value || '').trim();
+  if (!trimmed) return 'listthing-vault';
+  return trimmed
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+}
+
+function downloadSqlite() {
+  exportError.value = '';
+  if (!store.value) {
+    exportError.value = 'Unlock the vault to download SQLite.';
+    return;
+  }
+  try {
+    const bytes = store.value.exportSqlite();
+    const blob = new Blob([bytes], { type: 'application/x-sqlite3' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const name = safeFileName(activeAccount.value?.name);
+    a.download = `${name}.sqlite`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    exportError.value = err?.message || 'SQLite export failed.';
+  }
 }
 
 async function importJson(event) {
