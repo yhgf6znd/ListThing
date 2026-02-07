@@ -1,3 +1,5 @@
 node_modules/
 dist/
 *.log
+public/sqlite3.js
+public/sqlite3.wasm

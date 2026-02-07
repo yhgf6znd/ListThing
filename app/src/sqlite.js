@@ -1,3 +1,4 @@
+// sqlite3.js is expected to live in app/public alongside sqlite3.wasm.
 const SQLITE_WASM_PATH = "/sqlite3.js";
 
 let initPromise = null;
