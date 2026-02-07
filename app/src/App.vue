@@ -6,7 +6,7 @@
         <p class="muted">Encrypted personal inventory and account tracker.</p>
       </header>
 
-      <section class="card mt-16" v-if="viewState === 'onboarding'">
+      <section class="card mt-16" v-if="viewState === VIEW_STATES.ONBOARDING">
         <h2>Create Account</h2>
         <label for="account-name">Account Name</label>
         <input id="account-name" v-model="accountName" placeholder="e.g. Personal Vault" />
@@ -20,7 +20,7 @@
         <p class="muted error" v-if="onboardingError">{{ onboardingError }}</p>
       </section>
 
-      <section class="card mt-16" v-else-if="viewState === 'select'">
+      <section class="card mt-16" v-else-if="viewState === VIEW_STATES.SELECT">
         <h2>Select Account</h2>
         <p class="muted">Choose a vault or create a new one.</p>
         <div class="list mt-12">
@@ -76,6 +76,11 @@
     </aside>
 
     <main class="main">
+      <section class="card" v-if="viewState === VIEW_STATES.LOCKED">
+        <h2>Vault Locked</h2>
+        <p class="muted">Unlock to manage templates and records.</p>
+      </section>
+
       <section class="card" v-if="unlocked">
         <h2>Templates</h2>
         <p class="muted">Create custom schemas or load a predefined set.</p>
@@ -168,6 +173,7 @@ import { ref, computed, onMounted } from 'vue';
 import { initSqlite } from './sqlite';
 import { initSqliteStore } from './sqlite-store';
 import { listAccounts, createAccount } from './accounts';
+import { VIEW_STATES } from './auth-state';
 
 const presets = [
   {
@@ -192,7 +198,7 @@ const presets = [
   }
 ];
 
-const viewState = ref('loading'); // loading | onboarding | select | locked | unlocked
+const viewState = ref(VIEW_STATES.LOADING);
 const accounts = ref([]);
 const activeAccountId = ref('');
 const activeAccount = computed(() => accounts.value.find((acct) => acct.id === activeAccountId.value));
@@ -244,11 +250,11 @@ onMounted(() => {
 function refreshAccounts() {
   accounts.value = listAccounts();
   if (!accounts.value.length) {
-    viewState.value = 'onboarding';
+    viewState.value = VIEW_STATES.ONBOARDING;
   } else if (!activeAccountId.value) {
-    viewState.value = 'select';
+    viewState.value = VIEW_STATES.SELECT;
   } else {
-    viewState.value = unlocked.value ? 'unlocked' : 'locked';
+    viewState.value = unlocked.value ? VIEW_STATES.UNLOCKED : VIEW_STATES.LOCKED;
   }
 }
 
@@ -274,11 +280,11 @@ async function unlock() {
     records.value = store.value.listRecords();
     await refreshRecords();
     unlocked.value = true;
-    viewState.value = 'unlocked';
+    viewState.value = VIEW_STATES.UNLOCKED;
   } catch (err) {
     store.value = null;
     unlocked.value = false;
-    viewState.value = 'locked';
+    viewState.value = VIEW_STATES.LOCKED;
     storeError.value = err?.message || 'Failed to initialize SQLite storage.';
   }
 }
@@ -288,7 +294,7 @@ function beginCreateAccount() {
   accountName.value = '';
   password.value = '';
   passwordConfirm.value = '';
-  viewState.value = 'onboarding';
+  viewState.value = VIEW_STATES.ONBOARDING;
 }
 
 async function submitOnboarding() {
@@ -319,7 +325,7 @@ function selectAccount(id) {
   activeAccountId.value = id;
   unlocked.value = false;
   store.value = null;
-  viewState.value = 'locked';
+  viewState.value = VIEW_STATES.LOCKED;
 }
 
 function lockVault() {
@@ -327,13 +333,13 @@ function lockVault() {
   store.value = null;
   password.value = '';
   passwordConfirm.value = '';
-  viewState.value = activeAccountId.value ? 'locked' : 'select';
+  viewState.value = activeAccountId.value ? VIEW_STATES.LOCKED : VIEW_STATES.SELECT;
 }
 
 function switchAccount() {
   lockVault();
   activeAccountId.value = '';
-  viewState.value = 'select';
+  viewState.value = VIEW_STATES.SELECT;
 }
 
 function loadPreset() {
