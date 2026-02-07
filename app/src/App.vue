@@ -16,6 +16,16 @@
         <p class="muted" v-if="unlocked">Vault ready. All records are encrypted.</p>
       </section>
 
+      <section class="card" v-if="sqliteStatus">
+        <h2>SQLite Engine</h2>
+        <p class="muted" v-if="sqliteStatus === 'loading'">Loading SQLite WASM…</p>
+        <p class="muted" v-else-if="sqliteStatus === 'ready'">SQLite ready.</p>
+        <p class="muted error" v-else-if="sqliteStatus === 'error'">{{ sqliteError }}</p>
+        <button class="ghost mt-10" v-if="sqliteStatus === 'error'" @click="loadSqlite">
+          Retry Load
+        </button>
+      </section>
+
       <section class="card" v-if="unlocked">
         <h2>Export / Import</h2>
         <p class="muted">SQLite download is planned; JSON export works today.</p>
@@ -123,8 +133,9 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { initStore } from './db';
+import { initSqlite } from './sqlite';
 
 const presets = [
   {
@@ -164,11 +175,29 @@ const newTemplateFields = ref([
 ]);
 const templateError = ref('');
 const importError = ref('');
+const sqliteStatus = ref('idle');
+const sqliteError = ref('');
 
 const selectedTemplateId = ref('');
 const newRecord = ref({});
 
 const activeTemplate = computed(() => templates.value.find((t) => t.id === selectedTemplateId.value));
+
+async function loadSqlite() {
+  sqliteStatus.value = 'loading';
+  sqliteError.value = '';
+  try {
+    await initSqlite();
+    sqliteStatus.value = 'ready';
+  } catch (err) {
+    sqliteStatus.value = 'error';
+    sqliteError.value = err?.message || 'SQLite failed to load.';
+  }
+}
+
+onMounted(() => {
+  loadSqlite();
+});
 
 function addField() {
   templateError.value = '';
