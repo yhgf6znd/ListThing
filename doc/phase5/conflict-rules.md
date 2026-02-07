@@ -6,7 +6,7 @@
 
 ## Record Conflicts
 - Same record `id` exists in both local and imported data.
-- Same `template_id` and matching record fingerprint (optional for later).
+- If payloads are available, compare field values to detect per-field conflicts.
 
 ## Field Conflicts
 - For a record with the same `id`, any field value differs between local and imported payloads.
