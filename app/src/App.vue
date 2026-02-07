@@ -14,6 +14,8 @@
         <input id="password" type="password" v-model="password" placeholder="Create a password" />
         <label for="password-confirm">Confirm Password</label>
         <input id="password-confirm" type="password" v-model="passwordConfirm" placeholder="Confirm password" />
+        <p class="muted">Strength: {{ passwordStrength }}</p>
+        <p class="muted">{{ passwordHint }}</p>
         <button class="mt-12" @click="submitOnboarding" :disabled="!accountName || !password || !passwordConfirm">
           Create Account
         </button>
@@ -39,11 +41,14 @@
         <button class="mt-12" @click="unlock" :disabled="!password">
           {{ unlocked ? 'Re-unlock' : 'Unlock' }}
         </button>
+        <label class="mt-10" for="lock-timeout">Auto-Lock (minutes)</label>
+        <input id="lock-timeout" type="number" min="1" max="60" v-model.number="lockTimeoutMinutes" @change="resetLockTimer" />
         <div class="row mt-10">
           <button class="ghost" @click="lockVault" v-if="unlocked">Lock</button>
           <button class="ghost" @click="switchAccount" v-if="accounts.length">Switch Account</button>
         </div>
         <p class="muted error" v-if="storeError">{{ storeError }}</p>
+        <p class="muted error" v-if="lockMessage">{{ lockMessage }}</p>
         <p class="muted" v-if="unlocked">Vault ready. All records are encrypted.</p>
       </section>
 
@@ -247,6 +252,7 @@ import { VIEW_STATES } from './auth-state';
 import { CATEGORY_PRESETS, clonePresetTemplate, normalizeCategory } from './categories';
 import { dryRunMerge } from './merge-dry-run';
 import { resolveMerge } from './merge-resolve';
+import { assessPasswordStrength } from './security-ux';
 
 const presets = CATEGORY_PRESETS;
 
@@ -286,6 +292,11 @@ const sqliteStatus = ref('idle');
 const sqliteError = ref('');
 const storeError = ref('');
 const onboardingError = ref('');
+const passwordStrength = ref('weak');
+const passwordHint = ref('');
+const lockTimeoutMinutes = ref(5);
+const lockMessage = ref('');
+let lockTimer = null;
 
 const selectedTemplateId = ref('');
 const selectedCategoryId = ref('');
@@ -327,11 +338,19 @@ async function loadSqlite() {
 onMounted(() => {
   loadSqlite();
   refreshAccounts();
+  setupInactivityTracking();
 });
 
 watch(selectedCategoryId, () => {
   selectedTemplateId.value = '';
   newRecord.value = {};
+});
+
+watch(password, (value) => {
+  if (viewState.value !== VIEW_STATES.ONBOARDING) return;
+  const result = assessPasswordStrength(value || '');
+  passwordStrength.value = result.label;
+  passwordHint.value = result.hint;
 });
 
 function refreshAccounts() {
@@ -343,6 +362,23 @@ function refreshAccounts() {
   } else {
     viewState.value = unlocked.value ? VIEW_STATES.UNLOCKED : VIEW_STATES.LOCKED;
   }
+}
+
+function resetLockTimer() {
+  if (!unlocked.value) return;
+  if (lockTimer) clearTimeout(lockTimer);
+  const timeoutMs = Math.max(1, lockTimeoutMinutes.value) * 60 * 1000;
+  lockTimer = setTimeout(() => {
+    lockMessage.value = 'Vault locked due to inactivity.';
+    lockVault();
+  }, timeoutMs);
+}
+
+function setupInactivityTracking() {
+  const activityEvents = ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'];
+  activityEvents.forEach((event) => {
+    window.addEventListener(event, resetLockTimer, { passive: true });
+  });
 }
 
 function addField() {
@@ -368,7 +404,9 @@ async function unlock() {
     mergeHistory.value = store.value.listMergeLogs();
     await refreshRecords();
     unlocked.value = true;
+    lockMessage.value = '';
     viewState.value = VIEW_STATES.UNLOCKED;
+    resetLockTimer();
   } catch (err) {
     store.value = null;
     unlocked.value = false;
@@ -393,6 +431,11 @@ async function submitOnboarding() {
   }
   if (!password.value) {
     onboardingError.value = 'Password is required.';
+    return;
+  }
+  const strength = assessPasswordStrength(password.value);
+  if (strength.label === 'weak') {
+    onboardingError.value = 'Password is too weak.';
     return;
   }
   if (password.value.length < 8) {
@@ -421,6 +464,7 @@ function lockVault() {
   store.value = null;
   password.value = '';
   passwordConfirm.value = '';
+  if (lockTimer) clearTimeout(lockTimer);
   viewState.value = activeAccountId.value ? VIEW_STATES.LOCKED : VIEW_STATES.SELECT;
 }
 
