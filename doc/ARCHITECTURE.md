@@ -59,6 +59,7 @@ Build a web-based personal items and accounts tracker with a Vue.js UI, Rust/WAS
    - Append with new IDs
 
 ## Phase 5: Merge & Conflict Handling
+Detailed task breakdown lives in `doc/phase5`.
 1. Define conflict detection rules (same template ID, same record ID, same field IDs).
 2. Build merge UI to compare records side-by-side.
 3. Allow per-field resolution when conflicts exist.
