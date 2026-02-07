@@ -9,10 +9,10 @@ Provide a first-run screen where users create an account and set a password befo
 - Account creation state
 
 ## Tasks
-1. Detect first-run via SQLite meta presence.
-2. Present onboarding view with password + confirm fields.
+1. Detect first-run via account index presence.
+2. Present onboarding view with account name + password + confirm fields.
 3. Validate password confirmation and strength (basic rules).
-4. Persist account meta (schema_version, created_at, salt_b64, kdf_params).
+4. Create account entry and persist account meta (schema_version, created_at, salt_b64, kdf_params).
 5. Transition to unlocked state after successful creation.
 
 ## Deliverables
@@ -20,4 +20,4 @@ Provide a first-run screen where users create an account and set a password befo
 
 ## Acceptance Criteria
 - New users can create an account before unlock.
-- First-run flow only appears once per fresh DB.
+- First-run flow only appears when no accounts exist.

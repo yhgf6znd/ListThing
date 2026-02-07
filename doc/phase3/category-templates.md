@@ -25,3 +25,4 @@
 ## Rules
 - Each category maps to a default template.
 - Users can clone and customize templates after unlock.
+- Categories and templates are scoped to the active account.

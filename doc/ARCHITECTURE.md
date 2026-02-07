@@ -41,17 +41,19 @@ Build a web-based personal items and accounts tracker with a Vue.js UI, Rust/WAS
 4. CRUD path for templates and records into SQLite.
 5. Ensure ciphertext only is stored in SQLite; no plaintext fields.
 
-## Phase 3: Onboarding, Auth Gating, and Category Templates
+## Phase 3: Onboarding, Multi-User Accounts, Auth Gating, and Category Templates
 1. First-run detection and onboarding screen (create account + set password).
 2. Persist a minimal account meta record (created_at, schema_version, salt_b64, kdf_params).
-3. Separate “Create Account” and “Unlock” flows with clear state transitions.
-4. Gate templates/records UI behind successful unlock.
-5. Introduce category presets (e.g., Accounts, Home Inventory, Devices, Memberships).
-6. For each category, define default template fields and required field types.
-7. Allow users to add new categories by cloning a preset template.
-8. Ensure records always reference a template tied to a category.
-9. Add empty states that guide users to create a category/template after onboarding.
-10. UX copy and validation for password creation (confirm + strength hints).
+3. Support multiple local accounts with a lightweight account index.
+4. Allow switching between accounts (lock current, choose another, unlock).
+5. Separate “Create Account” and “Unlock” flows with clear state transitions.
+6. Gate templates/records UI behind successful unlock.
+7. Introduce category presets (e.g., Accounts, Home Inventory, Devices, Memberships).
+8. For each category, define default template fields and required field types.
+9. Allow users to add new categories by cloning a preset template.
+10. Ensure records always reference a template tied to a category.
+11. Add empty states that guide users to create a category/template after onboarding.
+12. UX copy and validation for password creation (confirm + strength hints).
 
 ## Phase 4: File Export/Import
 1. SQLite export to `.sqlite` file (download via blob).
