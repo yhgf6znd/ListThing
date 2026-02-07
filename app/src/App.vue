@@ -193,9 +193,14 @@ function loadPreset() {
   }
   const preset = presets.find((p) => p.id === selectedPreset.value);
   if (!preset) return;
+  const fields = preset.fields.map((field) => ({
+    id: crypto.randomUUID(),
+    label: field.label,
+    type: field.type
+  }));
   store.value.addTemplate({
     name: preset.name,
-    fields: preset.fields,
+    fields,
     source: 'preset'
   });
   templates.value = store.value.listTemplates();
