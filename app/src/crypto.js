@@ -7,7 +7,11 @@ let wasm = null;
 export async function initCrypto() {
   if (wasmReady) return;
   try {
-    const mod = await import(/* @vite-ignore */ "/wasm/pkg/listthing_wasm.js");
+    const wasmUrl =
+      typeof window !== "undefined" && window.location
+        ? `${window.location.origin}/wasm/pkg/listthing_wasm.js`
+        : "/wasm/pkg/listthing_wasm.js";
+    const mod = await import(/* @vite-ignore */ wasmUrl);
     await mod.default();
     wasm = mod;
     wasmReady = true;
