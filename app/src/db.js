@@ -1,6 +1,20 @@
-import { decryptPayload, encryptPayload, randomSaltB64, deriveKey, initCrypto } from './crypto';
+import {
+  decryptPayload,
+  encryptPayload,
+  randomSaltB64,
+  deriveKey,
+  initCrypto,
+} from "./crypto";
 
-const STORAGE_KEY = 'listthing_state_v1';
+const STORAGE_KEY = "listthing_state_v1";
+const SCHEMA_VERSION = 1;
+const DEFAULT_KDF_PARAMS = {
+  algorithm: "PBKDF2",
+  hash: "SHA-256",
+  iterations: 120000,
+  salt_bytes: 16,
+  key_bytes: 32,
+};
 
 function nowIso() {
   return new Date().toISOString();
@@ -24,22 +38,45 @@ function saveState(state) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
+function normalizeMeta(meta) {
+  if (!meta) return meta;
+  if (meta.salt_b64) {
+    return {
+      schema_version: meta.schema_version ?? SCHEMA_VERSION,
+      created_at: meta.created_at ?? meta.createdAt ?? nowIso(),
+      salt_b64: meta.salt_b64,
+      kdf_params: meta.kdf_params ?? { ...DEFAULT_KDF_PARAMS },
+    };
+  }
+  return {
+    schema_version: meta.schema_version ?? SCHEMA_VERSION,
+    created_at: meta.created_at ?? meta.createdAt ?? nowIso(),
+    salt_b64: meta.saltB64,
+    kdf_params: meta.kdf_params ?? { ...DEFAULT_KDF_PARAMS },
+  };
+}
+
 export async function initStore(password) {
   await initCrypto();
   let state = loadState();
   if (!state) {
     state = {
       meta: {
-        saltB64: randomSaltB64(),
-        createdAt: nowIso()
+        schema_version: SCHEMA_VERSION,
+        created_at: nowIso(),
+        salt_b64: randomSaltB64(),
+        kdf_params: { ...DEFAULT_KDF_PARAMS },
       },
       templates: [],
-      records: []
+      records: [],
     };
+    saveState(state);
+  } else {
+    state.meta = normalizeMeta(state.meta);
     saveState(state);
   }
 
-  const key = await deriveKey(password, state.meta.saltB64);
+  const key = await deriveKey(password, state.meta.salt_b64);
 
   return {
     getMeta() {
@@ -52,7 +89,7 @@ export async function initStore(password) {
       const full = {
         id: uuid(),
         createdAt: nowIso(),
-        ...template
+        ...template,
       };
       state.templates.push(full);
       saveState(state);
@@ -68,7 +105,7 @@ export async function initStore(password) {
         templateId,
         cipherB64,
         nonceB64,
-        createdAt: nowIso()
+        createdAt: nowIso(),
       };
       state.records.push(record);
       saveState(state);
@@ -80,18 +117,18 @@ export async function initStore(password) {
     exportJson() {
       return JSON.stringify(state, null, 2);
     },
-    importJson(json, strategy = 'replace') {
+    importJson(json, strategy = "replace") {
       const incoming = JSON.parse(json);
       if (!incoming?.meta || !incoming?.templates || !incoming?.records) {
-        throw new Error('Invalid export format.');
+        throw new Error("Invalid export format.");
       }
-      if (strategy === 'replace') {
+      if (strategy === "replace") {
         state = incoming;
-      } else if (strategy === 'keep-local') {
+      } else if (strategy === "keep-local") {
         // no-op
-      } else if (strategy === 'keep-imported') {
+      } else if (strategy === "keep-imported") {
         state = incoming;
-      } else if (strategy === 'append') {
+      } else if (strategy === "append") {
         const existingIds = new Set(state.templates.map((t) => t.id));
         const existingRecordIds = new Set(state.records.map((r) => r.id));
         const remap = new Map();
@@ -102,11 +139,15 @@ export async function initStore(password) {
         });
         incoming.records.forEach((r) => {
           const id = existingRecordIds.has(r.id) ? uuid() : r.id;
-          state.records.push({ ...r, id, templateId: remap.get(r.templateId) || r.templateId });
+          state.records.push({
+            ...r,
+            id,
+            templateId: remap.get(r.templateId) || r.templateId,
+          });
         });
       }
       saveState(state);
       return state;
-    }
+    },
   };
 }
