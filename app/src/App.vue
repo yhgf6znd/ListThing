@@ -64,6 +64,8 @@
         <p class="muted error" v-if="importError">{{ importError }}</p>
         <button @click="downloadSqlite">Download SQLite Vault</button>
         <button @click="downloadJson">Download JSON Backup</button>
+        <label for="import-sqlite">Import SQLite Vault</label>
+        <input id="import-sqlite" type="file" accept=".sqlite,application/x-sqlite3" @change="importSqliteFile" />
         <label for="import">Import JSON</label>
         <input id="import" type="file" accept="application/json" @change="importJson" />
         <label for="merge">Merge Strategy</label>
@@ -501,6 +503,26 @@ async function importJson(event) {
     await refreshRecords();
   } catch (err) {
     importError.value = err?.message || 'Import failed.';
+  }
+  event.target.value = '';
+}
+
+async function importSqliteFile(event) {
+  importError.value = '';
+  if (!store.value) {
+    importError.value = 'Unlock the vault to import SQLite.';
+    return;
+  }
+  const file = event.target.files[0];
+  if (!file) return;
+  try {
+    const buffer = await file.arrayBuffer();
+    await store.value.importSqlite(new Uint8Array(buffer));
+    templates.value = store.value.listTemplates().map(normalizeCategory);
+    records.value = store.value.listRecords();
+    await refreshRecords();
+  } catch (err) {
+    importError.value = err?.message || 'SQLite import failed.';
   }
   event.target.value = '';
 }

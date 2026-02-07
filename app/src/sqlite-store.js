@@ -65,6 +65,16 @@ async function ensureSchema(db) {
   };
 }
 
+function hydrateMeta(metaRow) {
+  if (!metaRow) return null;
+  return {
+    schema_version: metaRow.schema_version,
+    created_at: metaRow.created_at,
+    salt_b64: metaRow.salt_b64,
+    kdf_params: JSON.parse(metaRow.kdf_params),
+  };
+}
+
 function hydrateTemplates(rows) {
   return rows.map((row) => ({
     id: row.id,
@@ -102,7 +112,51 @@ export async function initSqliteStore(password, options = {}) {
     queryAll(db, "SELECT * FROM records ORDER BY created_at"),
   );
 
-  const key = await deriveKey(password, meta.salt_b64);
+  const passwordValue = password;
+  let key = await deriveKey(passwordValue, meta.salt_b64);
+
+  function loadStateFromDb() {
+    const metaRow = queryOne(db, META_SELECT_SQL);
+    const hydrated = hydrateMeta(metaRow);
+    if (!hydrated) {
+      throw new Error("Missing meta table in imported database.");
+    }
+    meta = hydrated;
+    templates = hydrateTemplates(
+      queryAll(db, "SELECT * FROM templates ORDER BY created_at"),
+    );
+    records = hydrateRecords(
+      queryAll(db, "SELECT * FROM records ORDER BY created_at"),
+    );
+  }
+
+  function deserializeIntoDb(targetDb, bytes) {
+    if (!sqlite3?.capi?.sqlite3_deserialize) {
+      throw new Error("SQLite import is not available in this build.");
+    }
+    if (!sqlite3?.wasm?.allocFromTypedArray || !sqlite3?.wasm?.dealloc) {
+      throw new Error("SQLite WASM allocator is unavailable.");
+    }
+    const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const pData = sqlite3.wasm.allocFromTypedArray(data);
+    const size = data.byteLength;
+    const flags = 1 | 2; // SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_RESIZEABLE
+    const rc = sqlite3.capi.sqlite3_deserialize(
+      targetDb.pointer,
+      "main",
+      pData,
+      size,
+      size,
+      flags,
+    );
+    if (rc) {
+      sqlite3.wasm.dealloc(pData);
+      const rcLabel = sqlite3.capi.sqlite3_js_rc_str
+        ? sqlite3.capi.sqlite3_js_rc_str(rc)
+        : `code ${rc}`;
+      throw new Error(`SQLite deserialize failed (${rcLabel}).`);
+    }
+  }
 
   return {
     getMeta() {
@@ -272,6 +326,34 @@ export async function initSqliteStore(password, options = {}) {
         throw new Error(`Unknown merge strategy: ${strategy}`);
       }
 
+      return { meta, templates, records };
+    },
+    async importSqlite(bytes) {
+      const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      const tempDb = new sqlite3.oo1.DB(":memory:", "c");
+      try {
+        deserializeIntoDb(tempDb, data);
+        const tempMeta = hydrateMeta(queryOne(tempDb, META_SELECT_SQL));
+        if (!tempMeta) {
+          throw new Error("Imported database is missing meta table.");
+        }
+        if (tempMeta.schema_version !== SCHEMA_VERSION) {
+          throw new Error(
+            `Unsupported schema version: ${tempMeta.schema_version}`,
+          );
+        }
+        if (!tempMeta.salt_b64 || !tempMeta.kdf_params) {
+          throw new Error("Missing crypto metadata.");
+        }
+      } finally {
+        if (typeof tempDb.close === "function") {
+          tempDb.close();
+        }
+      }
+
+      deserializeIntoDb(db, data);
+      loadStateFromDb();
+      key = await deriveKey(passwordValue, meta.salt_b64);
       return { meta, templates, records };
     },
   };

@@ -7,8 +7,8 @@ vi.mock("../src/sqlite", () => ({
 import { initSqlite } from "../src/sqlite";
 import { initSqliteStore } from "../src/sqlite-store";
 
-function makeFakeDb() {
-  const tables = {
+function makeFakeDb(seed) {
+  const tables = seed || {
     meta: [],
     templates: [],
     records: [],
@@ -88,9 +88,13 @@ function makeFakeDb() {
     return [];
   };
 
-  return {
+  const db = {
     exec,
+    __state: tables,
+    close: vi.fn(),
   };
+  db.pointer = db;
+  return db;
 }
 
 function setupSqlite(mockDb) {
@@ -191,6 +195,83 @@ describe("sqlite store", () => {
 
     expect(bytes).toBeInstanceOf(Uint8Array);
     expect(Array.from(bytes)).toEqual([4, 5]);
+  });
+
+  it("imports sqlite bytes and refreshes state", async () => {
+    const db = makeFakeDb();
+    const tempDb = makeFakeDb();
+    const sqlite3 = {
+      oo1: {
+        DB: vi.fn(() => db),
+      },
+      capi: {
+        sqlite3_deserialize: vi.fn((ptr) => {
+          ptr.__state.meta = [
+            {
+              schema_version: 1,
+              created_at: "2024-01-01T00:00:00.000Z",
+              salt_b64: "salt",
+              kdf_params: JSON.stringify({ algorithm: "PBKDF2" }),
+            },
+          ];
+          return 0;
+        }),
+        sqlite3_js_rc_str: vi.fn(() => "SQLITE_OK"),
+      },
+      wasm: {
+        allocFromTypedArray: vi.fn(() => 1),
+        dealloc: vi.fn(),
+      },
+    };
+
+    sqlite3.oo1.DB.mockImplementationOnce(() => db).mockImplementationOnce(
+      () => tempDb,
+    );
+    initSqlite.mockResolvedValue(sqlite3);
+
+    const store = await initSqliteStore("password");
+    await store.importSqlite(new Uint8Array([1, 2, 3]));
+
+    expect(sqlite3.capi.sqlite3_deserialize).toHaveBeenCalled();
+    expect(store.getMeta().schema_version).toBe(1);
+  });
+
+  it("rejects sqlite import with unsupported schema", async () => {
+    const db = makeFakeDb();
+    const tempDb = makeFakeDb();
+    const sqlite3 = {
+      oo1: {
+        DB: vi.fn(() => db),
+      },
+      capi: {
+        sqlite3_deserialize: vi.fn((ptr) => {
+          ptr.__state.meta = [
+            {
+              schema_version: 99,
+              created_at: "2024-01-01T00:00:00.000Z",
+              salt_b64: "salt",
+              kdf_params: JSON.stringify({ algorithm: "PBKDF2" }),
+            },
+          ];
+          return 0;
+        }),
+      },
+      wasm: {
+        allocFromTypedArray: vi.fn(() => 1),
+        dealloc: vi.fn(),
+      },
+    };
+
+    sqlite3.oo1.DB.mockImplementationOnce(() => db).mockImplementationOnce(
+      () => tempDb,
+    );
+    initSqlite.mockResolvedValue(sqlite3);
+
+    const store = await initSqliteStore("password");
+
+    await expect(store.importSqlite(new Uint8Array([9, 9, 9]))).rejects.toThrow(
+      /Unsupported schema version/,
+    );
   });
 
   it("appends and remaps ids on conflict", async () => {
