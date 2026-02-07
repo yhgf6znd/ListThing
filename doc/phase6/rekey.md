@@ -9,3 +9,4 @@
 ## Safety
 - Use a transaction; rollback on failure.
 - Require confirmation before applying.
+- Require the vault to be unlocked before re-key.

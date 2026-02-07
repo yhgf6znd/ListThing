@@ -92,6 +92,14 @@ function makeFakeDb(seed, options = {}) {
       return [];
     }
 
+    if (normalized.startsWith("UPDATE records")) {
+      const [cipher_b64, nonce_b64, id] = bind;
+      tables.records = tables.records.map((row) =>
+        row.id === id ? { ...row, cipher_b64, nonce_b64 } : row,
+      );
+      return [];
+    }
+
     if (normalized.startsWith("DELETE FROM templates")) {
       tables.templates = [];
       return [];
@@ -131,6 +139,11 @@ function makeFakeDb(seed, options = {}) {
 
     if (normalized.startsWith("SELECT * FROM merge_log")) {
       return [...tables.merge_log];
+    }
+
+    if (normalized.startsWith("SELECT * FROM records WHERE id")) {
+      const [id] = bind;
+      return tables.records.filter((row) => row.id === id);
     }
 
     if (rowMode === "object" && returnValue === "resultRows") {
@@ -570,5 +583,24 @@ describe("sqlite store", () => {
       /Insert failed/,
     );
     expect(db.__tx.rolledBack).toBe(true);
+  });
+
+  it("rekeys vault and updates record ciphertext", async () => {
+    const db = makeFakeDb();
+    setupSqlite(db);
+
+    const store = await initSqliteStore("password");
+    const template = store.addTemplate({
+      name: "Alpha",
+      source: "custom",
+      fields: [{ id: "field-1", label: "Field", type: "text" }],
+    });
+    const record = await store.addRecord(template.id, { "field-1": "value" });
+    const before = record.cipher_b64;
+
+    await store.rekeyVault("password", "newpassword1!");
+
+    const updated = store.listRecords().find((r) => r.id === record.id);
+    expect(updated.cipher_b64).not.toBe(before);
   });
 });

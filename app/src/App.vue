@@ -119,6 +119,20 @@
           <button class="mt-10" @click="applyJsonMerge">Apply JSON Merge</button>
         </div>
       </section>
+
+      <section class="card" v-if="unlocked">
+        <h2>Re-Key Vault</h2>
+        <p class="muted">Change the vault password and re-encrypt all records.</p>
+        <label for="rekey-current">Current Password</label>
+        <input id="rekey-current" type="password" v-model="rekeyCurrent" placeholder="Current password" />
+        <label for="rekey-new">New Password</label>
+        <input id="rekey-new" type="password" v-model="rekeyNext" placeholder="New password" />
+        <label for="rekey-confirm">Confirm New Password</label>
+        <input id="rekey-confirm" type="password" v-model="rekeyConfirm" placeholder="Confirm new password" />
+        <button class="mt-10" @click="rekeyVault">Update Password</button>
+        <p class="muted error" v-if="rekeyError">{{ rekeyError }}</p>
+        <p class="muted" v-if="rekeySuccess">{{ rekeySuccess }}</p>
+      </section>
     </aside>
 
     <main class="main">
@@ -297,6 +311,11 @@ const passwordHint = ref('');
 const lockTimeoutMinutes = ref(5);
 const lockMessage = ref('');
 let lockTimer = null;
+const rekeyCurrent = ref('');
+const rekeyNext = ref('');
+const rekeyConfirm = ref('');
+const rekeyError = ref('');
+const rekeySuccess = ref('');
 
 const selectedTemplateId = ref('');
 const selectedCategoryId = ref('');
@@ -464,6 +483,11 @@ function lockVault() {
   store.value = null;
   password.value = '';
   passwordConfirm.value = '';
+  rekeyCurrent.value = '';
+  rekeyNext.value = '';
+  rekeyConfirm.value = '';
+  rekeyError.value = '';
+  rekeySuccess.value = '';
   if (lockTimer) clearTimeout(lockTimer);
   viewState.value = activeAccountId.value ? VIEW_STATES.LOCKED : VIEW_STATES.SELECT;
 }
@@ -791,6 +815,36 @@ function applyJsonMerge() {
   mergeHistory.value = store.value.listMergeLogs();
   mergePreview.value = null;
   pendingJson.value = null;
+}
+
+async function rekeyVault() {
+  rekeyError.value = '';
+  rekeySuccess.value = '';
+  if (!store.value || !unlocked.value) {
+    rekeyError.value = 'Unlock the vault before re-keying.';
+    return;
+  }
+  if (!rekeyCurrent.value || !rekeyNext.value) {
+    rekeyError.value = 'Current and new passwords are required.';
+    return;
+  }
+  if (rekeyNext.value.length < 8) {
+    rekeyError.value = 'New password must be at least 8 characters.';
+    return;
+  }
+  if (rekeyNext.value !== rekeyConfirm.value) {
+    rekeyError.value = 'New passwords do not match.';
+    return;
+  }
+  try {
+    await store.value.rekeyVault(rekeyCurrent.value, rekeyNext.value);
+    rekeySuccess.value = 'Vault password updated.';
+    rekeyCurrent.value = '';
+    rekeyNext.value = '';
+    rekeyConfirm.value = '';
+  } catch (err) {
+    rekeyError.value = err?.message || 'Re-key failed.';
+  }
 }
 
 function openMergeDoc() {

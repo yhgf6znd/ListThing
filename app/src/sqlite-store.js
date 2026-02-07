@@ -248,6 +248,62 @@ export async function initSqliteStore(password, options = {}) {
     async decryptRecord(record) {
       return decryptPayload(key, record.cipher_b64, record.nonce_b64);
     },
+    async rekeyVault(oldPassword, newPassword) {
+      if (!newPassword || newPassword.length < 8) {
+        throw new Error("New password must be at least 8 characters.");
+      }
+      const oldKey = await deriveKey(oldPassword, meta.salt_b64);
+      const newSalt = randomSaltB64();
+      const newMeta = {
+        ...meta,
+        salt_b64: newSalt,
+        kdf_params: { ...DEFAULT_KDF_PARAMS },
+      };
+      const newKey = await deriveKey(newPassword, newSalt);
+
+      exec(db, "BEGIN");
+      try {
+        for (const record of records) {
+          const payload = await decryptPayload(
+            oldKey,
+            record.cipher_b64,
+            record.nonce_b64,
+          );
+          const { cipherB64, nonceB64 } = await encryptPayload(newKey, payload);
+          exec(
+            db,
+            "UPDATE records SET cipher_b64 = ?, nonce_b64 = ? WHERE id = ?",
+            [cipherB64, nonceB64, record.id],
+          );
+        }
+        exec(db, "DELETE FROM meta");
+        const insert = buildMetaInsert(newMeta);
+        exec(db, insert.sql, insert.params);
+        exec(db, "COMMIT");
+      } catch (err) {
+        try {
+          exec(db, "ROLLBACK");
+        } catch (rollbackErr) {
+          // ignore rollback errors
+        }
+        throw err;
+      }
+
+      meta = newMeta;
+      key = newKey;
+      records = records.map((record) => {
+        const updated = queryOne(db, "SELECT * FROM records WHERE id = ?", [
+          record.id,
+        ]);
+        if (!updated) return record;
+        return {
+          ...record,
+          cipher_b64: updated.cipher_b64,
+          nonce_b64: updated.nonce_b64,
+        };
+      });
+      return { meta, records };
+    },
     exportJson() {
       return JSON.stringify({ meta, templates, records }, null, 2);
     },
