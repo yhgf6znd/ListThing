@@ -89,13 +89,15 @@ function makeFakeDb(seed, options = {}) {
     }
 
     if (normalized.startsWith("INSERT INTO records")) {
-      const [id, template_id, cipher_b64, nonce_b64, created_at] = bind;
+      const [id, template_id, cipher_b64, nonce_b64, created_at, tags_json] =
+        bind;
       tables.records.push({
         id,
         template_id,
         cipher_b64,
         nonce_b64,
         created_at,
+        tags_json,
       });
       return [];
     }
@@ -207,13 +209,18 @@ describe("sqlite store", () => {
       fields: [{ id: "field-1", label: "Field", type: "text" }],
     });
 
-    const record = await store.addRecord(template.id, { "field-1": "value" });
+    const record = await store.addRecord(
+      template.id,
+      { "field-1": "value" },
+      { tags: ["alpha"] },
+    );
 
     expect(store.listTemplates()).toHaveLength(1);
     expect(store.listRecords()).toHaveLength(1);
     expect(record.template_id).toBe(template.id);
     expect(record.cipher_b64).toBeTypeOf("string");
     expect(record.nonce_b64).toBeTypeOf("string");
+    expect(record.tags).toEqual(["alpha"]);
   });
 
   it("imports JSON with replace strategy", async () => {
@@ -226,7 +233,11 @@ describe("sqlite store", () => {
       source: "custom",
       fields: [{ id: "field-1", label: "Field", type: "text" }],
     });
-    await store.addRecord(template.id, { "field-1": "alpha" });
+    await store.addRecord(
+      template.id,
+      { "field-1": "alpha" },
+      { tags: ["tag"] },
+    );
 
     const snapshot = store.exportJson();
 
@@ -461,7 +472,11 @@ describe("sqlite store", () => {
       source: "custom",
       fields: [{ id: "field-1", label: "Field", type: "text" }],
     });
-    await store.addRecord(existing.id, { "field-1": "value" });
+    await store.addRecord(
+      existing.id,
+      { "field-1": "value" },
+      { tags: ["tag"] },
+    );
 
     const meta = store.getMeta();
     sqlite3.capi.sqlite3_deserialize.mockImplementation((ptr) => {
@@ -519,7 +534,11 @@ describe("sqlite store", () => {
       source: "custom",
       fields: [{ id: "field-1", label: "Field", type: "text" }],
     });
-    const record = await store.addRecord(template.id, { "field-1": "value" });
+    const record = await store.addRecord(
+      template.id,
+      { "field-1": "value" },
+      { tags: ["tag"] },
+    );
 
     const incoming = JSON.parse(store.exportJson());
     incoming.templates[0].id = template.id;
@@ -603,7 +622,11 @@ describe("sqlite store", () => {
       source: "custom",
       fields: [{ id: "field-1", label: "Field", type: "text" }],
     });
-    const record = await store.addRecord(template.id, { "field-1": "value" });
+    const record = await store.addRecord(
+      template.id,
+      { "field-1": "value" },
+      { tags: ["tag"] },
+    );
     const before = record.cipher_b64;
 
     await store.rekeyVault("password", "newpassword1!");
@@ -625,10 +648,14 @@ describe("sqlite store", () => {
         { id: "field-2", label: "Field 2", type: "text" },
       ],
     });
-    const record = await store.addRecord(template.id, {
-      "field-1": "value",
-      "field-2": "value2",
-    });
+    const record = await store.addRecord(
+      template.id,
+      {
+        "field-1": "value",
+        "field-2": "value2",
+      },
+      { tags: ["tag"] },
+    );
 
     const update = {
       name: "Alpha Updated",

@@ -19,7 +19,8 @@ export const SCHEMA_DDL = [
     template_id TEXT NOT NULL,
     cipher_b64 TEXT NOT NULL,
     nonce_b64 TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    tags_json TEXT
   );`,
 ];
 

@@ -93,6 +93,7 @@ function hydrateRecords(rows) {
     cipher_b64: row.cipher_b64,
     nonce_b64: row.nonce_b64,
     created_at: row.created_at,
+    tags: row.tags_json ? JSON.parse(row.tags_json) : [],
   }));
 }
 
@@ -293,24 +294,31 @@ export async function initSqliteStore(password, options = {}) {
     listRecords() {
       return [...records];
     },
-    async addRecord(templateId, payload) {
+    async addRecord(templateId, payload, options = {}) {
       const { cipherB64, nonceB64 } = await encryptPayload(key, payload);
+      const tags = Array.isArray(options.tags)
+        ? options.tags
+            .filter((tag) => tag && tag.trim())
+            .map((tag) => tag.trim())
+        : [];
       const record = {
         id: uuid(),
         template_id: templateId,
         cipher_b64: cipherB64,
         nonce_b64: nonceB64,
         created_at: nowIso(),
+        tags,
       };
       exec(
         db,
-        "INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at, tags_json) VALUES (?, ?, ?, ?, ?, ?)",
         [
           record.id,
           record.template_id,
           record.cipher_b64,
           record.nonce_b64,
           record.created_at,
+          JSON.stringify(tags),
         ],
       );
       records = [...records, record];
@@ -436,8 +444,15 @@ export async function initSqliteStore(password, options = {}) {
         incoming.records.forEach((r) => {
           exec(
             db,
-            "INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at) VALUES (?, ?, ?, ?, ?)",
-            [r.id, r.template_id, r.cipher_b64, r.nonce_b64, r.created_at],
+            "INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at, tags_json) VALUES (?, ?, ?, ?, ?, ?)",
+            [
+              r.id,
+              r.template_id,
+              r.cipher_b64,
+              r.nonce_b64,
+              r.created_at,
+              JSON.stringify(r.tags || []),
+            ],
           );
         });
         meta = incoming.meta;
@@ -472,13 +487,14 @@ export async function initSqliteStore(password, options = {}) {
           const record = { ...r, id, template_id: templateId };
           exec(
             db,
-            "INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at, tags_json) VALUES (?, ?, ?, ?, ?, ?)",
             [
               record.id,
               record.template_id,
               record.cipher_b64,
               record.nonce_b64,
               record.created_at,
+              JSON.stringify(record.tags || []),
             ],
           );
           records = [...records, record];
@@ -523,8 +539,15 @@ export async function initSqliteStore(password, options = {}) {
         snapshot.records.forEach((r) => {
           exec(
             db,
-            "INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at) VALUES (?, ?, ?, ?, ?)",
-            [r.id, r.template_id, r.cipher_b64, r.nonce_b64, r.created_at],
+            "INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at, tags_json) VALUES (?, ?, ?, ?, ?, ?)",
+            [
+              r.id,
+              r.template_id,
+              r.cipher_b64,
+              r.nonce_b64,
+              r.created_at,
+              JSON.stringify(r.tags || []),
+            ],
           );
         });
         exec(db, "COMMIT");
@@ -613,13 +636,14 @@ export async function initSqliteStore(password, options = {}) {
             const record = { ...r, id, template_id: templateId };
             exec(
               db,
-              "INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at) VALUES (?, ?, ?, ?, ?)",
+              "INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at, tags_json) VALUES (?, ?, ?, ?, ?, ?)",
               [
                 record.id,
                 record.template_id,
                 record.cipher_b64,
                 record.nonce_b64,
                 record.created_at,
+                JSON.stringify(record.tags || []),
               ],
             );
             records = [...records, record];

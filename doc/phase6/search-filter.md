@@ -11,3 +11,4 @@
 ## Tags
 - Tags are stored per record.
 - Tag list is aggregated from existing records.
+- Tags are comma-separated on entry.

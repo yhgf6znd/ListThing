@@ -241,6 +241,8 @@
               <input v-else type="password" v-model="newRecord[field.id]" />
             </div>
           </div>
+          <label class="mt-12">Tags (comma separated)</label>
+          <input v-model="tagInput" placeholder="e.g. finance, urgent" />
           <button class="mt-12" @click="saveRecord" :disabled="!activeTemplate">Save Record</button>
         </template>
         <p v-else class="muted">No templates yet. Create one above to start adding records.</p>
@@ -248,11 +250,32 @@
 
       <section class="card" v-if="unlocked">
         <h2>Records</h2>
-        <div class="list" v-if="recordViews.length">
-          <div v-for="record in recordViews" :key="record.id" class="card compact">
+        <div class="grid two-col">
+          <div class="stack">
+            <label for="search-records">Search</label>
+            <input id="search-records" v-model="searchQuery" placeholder="Search records" />
+          </div>
+          <div class="stack">
+            <label for="template-filter">Template Filter</label>
+            <select id="template-filter" v-model="selectedTemplateFilter">
+              <option value="">All templates</option>
+              <option v-for="template in templates" :key="template.id" :value="template.id">
+                {{ template.name }}
+              </option>
+            </select>
+            <label for="tag-filter">Tag Filter</label>
+            <select id="tag-filter" v-model="tagFilter">
+              <option value="">All tags</option>
+              <option v-for="tag in recordTags" :key="tag" :value="tag">{{ tag }}</option>
+            </select>
+          </div>
+        </div>
+        <div class="list" v-if="filteredRecordViews.length">
+          <div v-for="record in filteredRecordViews" :key="record.id" class="card compact">
             <strong>{{ templateName(record.template_id) }}</strong>
             <p class="muted">{{ record.created_at }}</p>
             <p class="muted">Category: {{ record.category }}</p>
+            <p class="muted" v-if="record.tags.length">Tags: {{ record.tags.join(', ') }}</p>
             <div class="grid mt-10">
               <div v-for="(value, label) in record.values" :key="label">
                 <span class="muted">{{ label }}</span>
@@ -291,6 +314,7 @@ import { CATEGORY_PRESETS, clonePresetTemplate, normalizeCategory } from './cate
 import { dryRunMerge } from './merge-dry-run';
 import { resolveMerge } from './merge-resolve';
 import { assessPasswordStrength } from './security-ux';
+import { filterRecords } from './search-filter';
 
 const presets = CATEGORY_PRESETS;
 
@@ -308,6 +332,11 @@ const templates = ref([]);
 const records = ref([]);
 const recordViews = ref([]);
 const mergeStrategy = ref('replace');
+const searchQuery = ref('');
+const selectedTemplateFilter = ref('');
+const tagFilter = ref('');
+const tagInput = ref('');
+const recordTags = ref([]);
 
 const selectedPreset = ref('');
 const newTemplateName = ref('');
@@ -391,6 +420,14 @@ onMounted(() => {
 watch(selectedCategoryId, () => {
   selectedTemplateId.value = '';
   newRecord.value = {};
+});
+
+watch(records, () => {
+  const allTags = new Set();
+  records.value.forEach((record) => {
+    (record.tags || []).forEach((tag) => allTags.add(tag));
+  });
+  recordTags.value = Array.from(allTags.values()).sort();
 });
 
 watch(password, (value) => {
@@ -635,7 +672,12 @@ async function saveRecord() {
   activeTemplate.value.fields.forEach((field) => {
     payload[field.id] = newRecord.value[field.id] || '';
   });
-  await store.value.addRecord(activeTemplate.value.id, payload);
+  const tags = tagInput.value
+    .split(',')
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+  await store.value.addRecord(activeTemplate.value.id, payload, { tags });
+  tagInput.value = '';
   newRecord.value = {};
   records.value = store.value.listRecords();
   await refreshRecords();
@@ -661,7 +703,8 @@ async function refreshRecords() {
       template_id: record.template_id,
       created_at: record.created_at,
       values: labeledValues,
-      category: template?.category_name || 'Custom'
+      category: template?.category_name || 'Custom',
+      tags: record.tags || []
     });
   }
   recordViews.value = output;
@@ -670,6 +713,25 @@ async function refreshRecords() {
 function templateName(id) {
   return templates.value.find((t) => t.id === id)?.name || 'Unknown';
 }
+
+const filteredRecordViews = computed(() => {
+  const filtered = filterRecords(recordViews.value, {
+    query: searchQuery.value,
+    templateId: selectedTemplateFilter.value,
+    tag: tagFilter.value,
+  });
+  const q = searchQuery.value.trim().toLowerCase();
+  if (!q) return filtered;
+  return filtered.filter((record) => {
+    return (
+      templateName(record.template_id).toLowerCase().includes(q) ||
+      Object.values(record.values || {})
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
+    );
+  });
+});
 
 function downloadJson() {
   exportError.value = '';
