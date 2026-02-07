@@ -4,8 +4,8 @@
 Provide a UI to review conflicts and resolve them per field.
 
 ## Scope
-- Side-by-side diff
-- Field-level selection
+- Merge preview for JSON imports
+- Template/record conflict selection
 - Apply resolution
 
 ## Tasks

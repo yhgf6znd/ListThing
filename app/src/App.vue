@@ -64,6 +64,7 @@
         <p class="muted error" v-if="importError">{{ importError }}</p>
         <p class="muted" v-if="importReport">{{ importReport }}</p>
         <p class="muted" v-if="exportReport">{{ exportReport }}</p>
+        <p class="muted error" v-if="mergeError">{{ mergeError }}</p>
         <button @click="downloadSqlite">Download SQLite Vault</button>
         <button @click="downloadJson">Download JSON Backup</button>
         <label for="import-sqlite">Import SQLite Vault</label>
@@ -78,6 +79,40 @@
           <option value="append">Append with new IDs</option>
         </select>
         <button class="ghost mt-10" @click="openMergeDoc">Merge Options Guide</button>
+        <div class="card compact mt-12" v-if="mergePreview">
+          <h3>Merge Preview</h3>
+          <p class="muted">
+            Mode: {{ mergePreview.mode }} · Templates added: {{ mergePreview.templatesAdded }} ·
+            Records added: {{ mergePreview.recordsAdded }}
+          </p>
+          <div class="stack mt-10" v-if="mergePreview.templateConflicts.length">
+            <strong>Template Conflicts</strong>
+            <div v-for="conflict in mergePreview.templateConflicts" :key="conflict.template_id" class="row">
+              <span class="muted">{{ conflict.template_id }}</span>
+              <select
+                :value="templateResolutions[conflict.template_id]"
+                @change="updateTemplateResolution(conflict.template_id, $event.target.value)"
+              >
+                <option value="local">Keep local</option>
+                <option value="incoming">Use imported</option>
+              </select>
+            </div>
+          </div>
+          <div class="stack mt-10" v-if="mergePreview.recordConflicts.length">
+            <strong>Record Conflicts</strong>
+            <div v-for="conflict in mergePreview.recordConflicts" :key="conflict.record_id" class="row">
+              <span class="muted">{{ conflict.record_id }}</span>
+              <select
+                :value="recordResolutions[conflict.record_id]"
+                @change="updateRecordResolution(conflict.record_id, $event.target.value)"
+              >
+                <option value="local">Keep local</option>
+                <option value="incoming">Use imported</option>
+              </select>
+            </div>
+          </div>
+          <button class="mt-10" @click="applyJsonMerge">Apply JSON Merge</button>
+        </div>
       </section>
     </aside>
 
@@ -196,6 +231,8 @@ import { initSqliteStore } from './sqlite-store';
 import { listAccounts, createAccount } from './accounts';
 import { VIEW_STATES } from './auth-state';
 import { CATEGORY_PRESETS, clonePresetTemplate, normalizeCategory } from './categories';
+import { dryRunMerge } from './merge-dry-run';
+import { resolveMerge } from './merge-resolve';
 
 const presets = CATEGORY_PRESETS;
 
@@ -225,6 +262,11 @@ const importError = ref('');
 const importReport = ref('');
 const exportReport = ref('');
 const exportError = ref('');
+const mergePreview = ref(null);
+const mergeError = ref('');
+const pendingJson = ref(null);
+const templateResolutions = ref({});
+const recordResolutions = ref({});
 const sqliteStatus = ref('idle');
 const sqliteError = ref('');
 const storeError = ref('');
@@ -503,19 +545,30 @@ async function importJson(event) {
   importError.value = '';
   importReport.value = '';
   exportReport.value = '';
+  mergeError.value = '';
+  mergePreview.value = null;
   const file = event.target.files[0];
   if (!file) return;
   const text = await file.text();
   try {
-    store.value.importJson(text, mergeStrategy.value);
-    templates.value = store.value.listTemplates().map(normalizeCategory);
-    records.value = store.value.listRecords();
-    await refreshRecords();
-    importReport.value = formatImportReport({
+    const incoming = JSON.parse(text);
+    pendingJson.value = incoming;
+    mergePreview.value = dryRunMerge({
       mode: mergeStrategy.value,
-      templatesAdded: templates.value.length,
-      recordsAdded: records.value.length
-    }, 'JSON');
+      localTemplates: store.value.listTemplates(),
+      localRecords: store.value.listRecords(),
+      incomingTemplates: incoming.templates || [],
+      incomingRecords: incoming.records || []
+    });
+    templateResolutions.value = buildTemplateResolutions(
+      mergePreview.value.templateConflicts || [],
+      mergeStrategy.value
+    );
+    recordResolutions.value = buildRecordResolutions(
+      mergePreview.value.recordConflicts || [],
+      mergeStrategy.value
+    );
+    importReport.value = 'JSON ready for merge preview.';
   } catch (err) {
     importError.value = err?.message || 'Import failed.';
   }
@@ -560,6 +613,100 @@ function formatImportReport(report, label) {
 function formatExportReport(label) {
   const account = activeAccount.value?.name || 'Unknown account';
   return `${label} export ready for ${account}.`;
+}
+
+function buildTemplateResolutions(conflicts, mode) {
+  const defaultsToIncoming = mode === 'replace' || mode === 'keep-imported';
+  const resolution = {};
+  conflicts.forEach((conflict) => {
+    resolution[conflict.template_id] = defaultsToIncoming ? 'incoming' : 'local';
+  });
+  return resolution;
+}
+
+function buildRecordResolutions(conflicts, mode) {
+  const defaultsToIncoming = mode === 'replace' || mode === 'keep-imported';
+  const resolution = {};
+  conflicts.forEach((conflict) => {
+    resolution[conflict.record_id] = defaultsToIncoming ? 'incoming' : 'local';
+  });
+  return resolution;
+}
+
+function updateTemplateResolution(id, value) {
+  templateResolutions.value = { ...templateResolutions.value, [id]: value };
+}
+
+function updateRecordResolution(id, value) {
+  recordResolutions.value = { ...recordResolutions.value, [id]: value };
+}
+
+function applyJsonMerge() {
+  mergeError.value = '';
+  if (!pendingJson.value || !store.value) return;
+  const mode = mergePreview.value?.mode || mergeStrategy.value;
+  const meta = store.value.getMeta();
+  const metaMatches =
+    pendingJson.value?.meta?.salt_b64 === meta.salt_b64 &&
+    JSON.stringify(pendingJson.value?.meta?.kdf_params) ===
+      JSON.stringify(meta.kdf_params);
+  if (!metaMatches) {
+    mergeError.value = 'JSON merge requires matching crypto metadata.';
+    return;
+  }
+
+  if (mode === 'keep-local') {
+    importReport.value = formatImportReport(
+      { mode, templatesAdded: 0, recordsAdded: 0 },
+      'JSON'
+    );
+    mergePreview.value = null;
+    pendingJson.value = null;
+    return;
+  }
+
+  if (mode === 'replace' || mode === 'keep-imported') {
+    store.value.importJson(JSON.stringify(pendingJson.value), 'replace');
+    templates.value = store.value.listTemplates().map(normalizeCategory);
+    records.value = store.value.listRecords();
+    refreshRecords();
+    importReport.value = formatImportReport(
+      {
+        mode,
+        templatesAdded: templates.value.length,
+        recordsAdded: records.value.length,
+      },
+      'JSON'
+    );
+    mergePreview.value = null;
+    pendingJson.value = null;
+    return;
+  }
+
+  const merged = resolveMerge({
+    localSnapshot: {
+      meta,
+      templates: store.value.listTemplates(),
+      records: store.value.listRecords(),
+    },
+    incomingSnapshot: pendingJson.value,
+    templateChoices: templateResolutions.value,
+    recordChoices: recordResolutions.value,
+  });
+  store.value.importJson(JSON.stringify(merged), 'replace');
+  templates.value = store.value.listTemplates().map(normalizeCategory);
+  records.value = store.value.listRecords();
+  refreshRecords();
+  importReport.value = formatImportReport(
+    {
+      mode: 'resolved-merge',
+      templatesAdded: merged.templates.length,
+      recordsAdded: merged.records.length,
+    },
+    'JSON'
+  );
+  mergePreview.value = null;
+  pendingJson.value = null;
 }
 
 function openMergeDoc() {
