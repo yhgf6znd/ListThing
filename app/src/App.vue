@@ -13,6 +13,7 @@
         <button class="mt-12" @click="unlock" :disabled="!password">
           {{ unlocked ? 'Re-unlock' : 'Unlock' }}
         </button>
+        <p class="muted error" v-if="storeError">{{ storeError }}</p>
         <p class="muted" v-if="unlocked">Vault ready. All records are encrypted.</p>
       </section>
 
@@ -134,8 +135,8 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue';
-import { initStore } from './db';
 import { initSqlite } from './sqlite';
+import { initSqliteStore } from './sqlite-store';
 
 const presets = [
   {
@@ -177,6 +178,7 @@ const templateError = ref('');
 const importError = ref('');
 const sqliteStatus = ref('idle');
 const sqliteError = ref('');
+const storeError = ref('');
 
 const selectedTemplateId = ref('');
 const newRecord = ref({});
@@ -210,11 +212,18 @@ function removeField(index) {
 }
 
 async function unlock() {
-  store.value = await initStore(password.value);
-  templates.value = store.value.listTemplates();
-  records.value = store.value.listRecords();
-  await refreshRecords();
-  unlocked.value = true;
+  storeError.value = '';
+  try {
+    store.value = await initSqliteStore(password.value);
+    templates.value = store.value.listTemplates();
+    records.value = store.value.listRecords();
+    await refreshRecords();
+    unlocked.value = true;
+  } catch (err) {
+    store.value = null;
+    unlocked.value = false;
+    storeError.value = err?.message || 'Failed to initialize SQLite storage.';
+  }
 }
 
 function loadPreset() {
