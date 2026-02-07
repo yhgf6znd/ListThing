@@ -6,7 +6,9 @@ set -euo pipefail
 
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 TARGET_DIR="$ROOT_DIR/app/public"
-TMP_DIR=$(mktemp -d)
+TMP_DIR_ROOT="$ROOT_DIR/.tmp"
+mkdir -p "$TMP_DIR_ROOT"
+TMP_DIR=$(mktemp -d "$TMP_DIR_ROOT/sqlite-wasm-XXXXXX")
 
 # Update this URL when a newer snapshot is desired.
 SQLITE_WASM_ZIP_URL="https://sqlite.org/wasm/uv/sqlite-wasm-snapshot-20260109-3520000.zip"
