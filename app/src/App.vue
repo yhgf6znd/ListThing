@@ -189,7 +189,31 @@
         <div class="list mt-16">
           <div v-for="template in templates" :key="template.id" class="tag">
             {{ template.name }} · {{ template.fields.length }} fields · {{ template.category_name || 'Custom' }}
+            <button class="ghost ml-10" @click="startTemplateEdit(template)">Edit</button>
           </div>
+        </div>
+        <div class="card compact mt-12" v-if="templateEditId">
+          <h3>Edit Template</h3>
+          <label for="edit-template-name">Template Name</label>
+          <input id="edit-template-name" v-model="editTemplateName" placeholder="Template name" />
+          <div class="list mt-10">
+            <div v-for="(field, index) in editTemplateFields" :key="field.id" class="grid" style="grid-template-columns: 1fr 1fr auto;">
+              <input v-model="field.label" placeholder="Field label" />
+              <select v-model="field.type">
+                <option value="text">Text</option>
+                <option value="number">Number</option>
+                <option value="date">Date</option>
+                <option value="secret">Secret</option>
+              </select>
+              <button class="ghost" @click="removeEditField(index)">Remove</button>
+            </div>
+            <button class="secondary" @click="addEditField">Add Field</button>
+          </div>
+          <div class="row mt-10">
+            <button class="secondary" @click="saveTemplateEdit">Save Changes</button>
+            <button class="ghost" @click="cancelTemplateEdit">Cancel</button>
+          </div>
+          <p class="muted error" v-if="templateEditError">{{ templateEditError }}</p>
         </div>
       </section>
 
@@ -292,6 +316,10 @@ const newTemplateFields = ref([
   { id: crypto.randomUUID(), label: 'Name', type: 'text' }
 ]);
 const templateError = ref('');
+const templateEditId = ref('');
+const editTemplateName = ref('');
+const editTemplateFields = ref([]);
+const templateEditError = ref('');
 const importError = ref('');
 const importReport = ref('');
 const exportReport = ref('');
@@ -534,6 +562,71 @@ function createTemplate() {
   newTemplateFields.value = [{ id: crypto.randomUUID(), label: 'Name', type: 'text' }];
   newTemplateCategory.value = 'custom';
   templateError.value = '';
+}
+
+function startTemplateEdit(template) {
+  templateEditError.value = '';
+  templateEditId.value = template.id;
+  editTemplateName.value = template.name;
+  editTemplateFields.value = template.fields.map((field) => ({
+    id: field.id,
+    label: field.label,
+    type: field.type,
+  }));
+}
+
+function cancelTemplateEdit() {
+  templateEditId.value = '';
+  editTemplateName.value = '';
+  editTemplateFields.value = [];
+  templateEditError.value = '';
+}
+
+function addEditField() {
+  editTemplateFields.value.push({
+    id: crypto.randomUUID(),
+    label: '',
+    type: 'text',
+  });
+}
+
+function removeEditField(index) {
+  const field = editTemplateFields.value[index];
+  if (!field) return;
+  if (window.confirm(`Remove field \"${field.label || 'Unnamed'}\"?`)) {
+    editTemplateFields.value.splice(index, 1);
+  }
+}
+
+async function saveTemplateEdit() {
+  if (!store.value) {
+    templateEditError.value = 'Unlock the vault to edit templates.';
+    return;
+  }
+  const name = editTemplateName.value.trim();
+  if (!name) {
+    templateEditError.value = 'Template name is required.';
+    return;
+  }
+  const fields = editTemplateFields.value
+    .filter((f) => f.label.trim())
+    .map((f) => ({ id: f.id, label: f.label.trim(), type: f.type }));
+  if (!fields.length) {
+    templateEditError.value = 'Template must have at least one field.';
+    return;
+  }
+  try {
+    await store.value.updateTemplateAndMigrate(templateEditId.value, {
+      name,
+      fields,
+    });
+    templates.value = store.value.listTemplates().map(normalizeCategory);
+    records.value = store.value.listRecords();
+    await refreshRecords();
+    cancelTemplateEdit();
+  } catch (err) {
+    templateEditError.value = err?.message || 'Failed to update template.';
+  }
 }
 
 async function saveRecord() {

@@ -80,6 +80,14 @@ function makeFakeDb(seed, options = {}) {
       return [];
     }
 
+    if (normalized.startsWith("UPDATE templates")) {
+      const [name, fields_json, id] = bind;
+      tables.templates = tables.templates.map((row) =>
+        row.id === id ? { ...row, name, fields_json } : row,
+      );
+      return [];
+    }
+
     if (normalized.startsWith("INSERT INTO records")) {
       const [id, template_id, cipher_b64, nonce_b64, created_at] = bind;
       tables.records.push({
@@ -602,5 +610,45 @@ describe("sqlite store", () => {
 
     const updated = store.listRecords().find((r) => r.id === record.id);
     expect(updated.cipher_b64).not.toBe(before);
+  });
+
+  it("updates templates and migrates records", async () => {
+    const db = makeFakeDb();
+    setupSqlite(db);
+
+    const store = await initSqliteStore("password");
+    const template = store.addTemplate({
+      name: "Alpha",
+      source: "custom",
+      fields: [
+        { id: "field-1", label: "Field 1", type: "text" },
+        { id: "field-2", label: "Field 2", type: "text" },
+      ],
+    });
+    const record = await store.addRecord(template.id, {
+      "field-1": "value",
+      "field-2": "value2",
+    });
+
+    const update = {
+      name: "Alpha Updated",
+      fields: [
+        { id: "field-1", label: "Field 1", type: "text" },
+        { id: "field-3", label: "Field 3", type: "text" },
+      ],
+    };
+
+    await store.updateTemplateAndMigrate(template.id, update);
+
+    const updatedTemplate = store
+      .listTemplates()
+      .find((t) => t.id === template.id);
+    expect(updatedTemplate.name).toBe("Alpha Updated");
+
+    const updatedRecord = store.listRecords().find((r) => r.id === record.id);
+    const decrypted = await store.decryptRecord(updatedRecord);
+    expect(decrypted["field-1"]).toBe("value");
+    expect(decrypted["field-2"]).toBeUndefined();
+    expect(decrypted["field-3"]).toBe("");
   });
 });

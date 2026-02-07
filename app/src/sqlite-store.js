@@ -219,6 +219,77 @@ export async function initSqliteStore(password, options = {}) {
       templates = [...templates, full];
       return full;
     },
+    async updateTemplateAndMigrate(templateId, updates) {
+      const existing = templates.find((template) => template.id === templateId);
+      if (!existing) {
+        throw new Error("Template not found.");
+      }
+      const nextFields = Array.isArray(updates.fields)
+        ? updates.fields
+        : existing.fields;
+      if (!nextFields.length) {
+        throw new Error("Template must have at least one field.");
+      }
+      const nextTemplate = {
+        ...existing,
+        name: updates.name || existing.name,
+        fields: nextFields,
+      };
+
+      exec(db, "BEGIN");
+      try {
+        exec(
+          db,
+          "UPDATE templates SET name = ?, fields_json = ? WHERE id = ?",
+          [nextTemplate.name, JSON.stringify(nextTemplate.fields), templateId],
+        );
+
+        const affectedRecords = records.filter(
+          (record) => record.template_id === templateId,
+        );
+        for (const record of affectedRecords) {
+          const payload = await decryptPayload(
+            key,
+            record.cipher_b64,
+            record.nonce_b64,
+          );
+          const nextPayload = {};
+          nextTemplate.fields.forEach((field) => {
+            nextPayload[field.id] = payload?.[field.id] ?? "";
+          });
+          const { cipherB64, nonceB64 } = await encryptPayload(
+            key,
+            nextPayload,
+          );
+          exec(
+            db,
+            "UPDATE records SET cipher_b64 = ?, nonce_b64 = ? WHERE id = ?",
+            [cipherB64, nonceB64, record.id],
+          );
+          record.cipher_b64 = cipherB64;
+          record.nonce_b64 = nonceB64;
+        }
+
+        exec(db, "COMMIT");
+      } catch (err) {
+        try {
+          exec(db, "ROLLBACK");
+        } catch (rollbackErr) {
+          // ignore rollback errors
+        }
+        throw err;
+      }
+
+      templates = templates.map((template) =>
+        template.id === templateId ? nextTemplate : template,
+      );
+      records = [...records];
+      return {
+        template: nextTemplate,
+        migrated: records.filter((record) => record.template_id === templateId)
+          .length,
+      };
+    },
     listRecords() {
       return [...records];
     },
