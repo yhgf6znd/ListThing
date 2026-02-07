@@ -1,7 +1,7 @@
 # Phase 3 - Task 1: First-Run Onboarding
 
 ## Goal
-Provide an onboarding screen for every new account creation so users set a password before any unlock flow.
+Provide onboarding for every new account creation (name + password) before unlock.
 
 ## Scope
 - First-run detection
@@ -9,15 +9,15 @@ Provide an onboarding screen for every new account creation so users set a passw
 - Account creation state
 
 ## Tasks
-1. Detect when a user chooses “Create Account” from the account selector.
-2. Present onboarding view with account name + password + confirm fields.
-3. Validate password confirmation and strength (basic rules).
-4. Create account entry and persist account meta (schema_version, created_at, salt_b64, kdf_params).
-5. Transition to unlocked state after successful creation.
+1. Provide “Create Account” entry from account selector.
+2. Collect account name + password + confirm.
+3. Validate confirmation and minimum length.
+4. Create account entry with db name.
+5. Transition to unlock flow for that account.
 
 ## Deliverables
 - `doc/phase3/onboarding.md` describing the flow and states.
 
 ## Acceptance Criteria
-- New users can create an account before unlock.
-- Onboarding is required for every new account creation.
+- Onboarding runs for every new account.
+- Account entry is created before unlock.

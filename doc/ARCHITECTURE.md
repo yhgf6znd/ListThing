@@ -42,18 +42,18 @@ Build a web-based personal items and accounts tracker with a Vue.js UI, Rust/WAS
 5. Ensure ciphertext only is stored in SQLite; no plaintext fields.
 
 ## Phase 3: Onboarding, Multi-User Accounts, Auth Gating, and Category Templates
-1. First-run detection and onboarding screen (create account + set password).
-2. Persist a minimal account meta record (created_at, schema_version, salt_b64, kdf_params).
-3. Support multiple local accounts with a lightweight account index.
-4. Allow switching between accounts (lock current, choose another, unlock).
-5. Separate “Create Account” and “Unlock” flows with clear state transitions.
+1. Add multi-account index (name, created_at, db name) with account selection UI.
+2. Onboard every new account (name + password + confirm + validation).
+3. Persist per-account meta (schema_version, created_at, salt_b64, kdf_params).
+4. Separate states: account select → locked → unlocked.
+5. Allow lock/unlock and switch account without restarting.
 6. Gate templates/records UI behind successful unlock.
-7. Introduce category presets (e.g., Accounts, Home Inventory, Devices, Memberships).
-8. For each category, define default template fields and required field types.
-9. Allow users to add new categories by cloning a preset template.
-10. Ensure records always reference a template tied to a category.
-11. Add empty states that guide users to create a category/template after onboarding.
-12. UX copy and validation for password creation (confirm + strength hints).
+7. Introduce category presets (Accounts, Home Inventory, Devices, Memberships).
+8. Store category metadata on templates (category_id/category_name).
+9. Create custom templates with explicit category assignment (Custom by default).
+10. Add category selector in record creation and filter templates by category.
+11. Ensure records reference templates tied to a category and display category in lists.
+12. Add tests for account index and category helpers.
 
 ## Phase 4: File Export/Import
 1. SQLite export to `.sqlite` file (download via blob).

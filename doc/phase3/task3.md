@@ -1,7 +1,7 @@
 # Phase 3 - Task 3: Category Presets + Template Mapping
 
 ## Goal
-Introduce categories (e.g., Accounts, Home Inventory) that map to default templates and fields.
+Introduce category presets and attach category metadata to templates.
 
 ## Scope
 - Category list
@@ -10,11 +10,9 @@ Introduce categories (e.g., Accounts, Home Inventory) that map to default templa
  - Account-scoped templates
 
 ## Tasks
-1. Define core categories and their default templates.
-2. Ensure each category maps to a unique template.
-3. Allow cloning a category preset to create a new template.
-4. Scope templates to the active account.
-5. Enforce template association to category for new records.
+1. Define core category presets and default fields.
+2. Clone presets into templates with category_id/category_name.
+3. Ensure templates remain account-scoped.
 
 ## Deliverables
 - `doc/phase3/category-templates.md` describing default categories and fields.

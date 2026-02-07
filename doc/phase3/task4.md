@@ -1,7 +1,7 @@
 # Phase 3 - Task 4: Template Access After Login
 
 ## Goal
-Ensure template creation and editing are only accessible after unlock.
+Ensure template creation and visibility are only accessible after unlock.
 
 ## Scope
 - Template creation UI gating

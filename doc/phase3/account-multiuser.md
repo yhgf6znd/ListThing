@@ -4,7 +4,7 @@
 Allow multiple local accounts and switching between them without sharing data or keys.
 
 ## Concepts
-- Account index: small list of accounts with id, name, created_at, and reference to its DB or namespace.
+- Account index: list of accounts with id, name, created_at, and db name.
 - Active account: the currently selected account in memory.
 
 ## Rules

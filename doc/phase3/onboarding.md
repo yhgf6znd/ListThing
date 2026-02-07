@@ -9,7 +9,7 @@
 ## Flow
 1. User selects “Create Account” from the account selector.
 2. Validate password (min length, confirm match).
-3. Create account entry + meta row with salt + kdf params.
+3. Create account entry and account DB.
 4. Unlock automatically after creation.
 
 ## Error Handling
