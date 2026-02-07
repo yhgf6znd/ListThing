@@ -362,6 +362,60 @@ export async function initSqliteStore(password, options = {}) {
 
       return { meta, templates, records };
     },
+    async applyMergedSnapshot(snapshot) {
+      if (
+        !snapshot?.meta ||
+        !Array.isArray(snapshot.templates) ||
+        !Array.isArray(snapshot.records)
+      ) {
+        throw new Error("Invalid merge snapshot.");
+      }
+      if (snapshot.meta.schema_version !== SCHEMA_VERSION) {
+        throw new Error(
+          `Unsupported schema version: ${snapshot.meta.schema_version}`,
+        );
+      }
+      if (!snapshot.meta.salt_b64 || !snapshot.meta.kdf_params) {
+        throw new Error("Missing crypto metadata.");
+      }
+
+      exec(db, "BEGIN");
+      try {
+        exec(db, "DELETE FROM templates");
+        exec(db, "DELETE FROM records");
+        exec(db, "DELETE FROM meta");
+        const insert = buildMetaInsert(snapshot.meta);
+        exec(db, insert.sql, insert.params);
+        snapshot.templates.forEach((t) => {
+          exec(
+            db,
+            "INSERT INTO templates (id, name, source, created_at, fields_json) VALUES (?, ?, ?, ?, ?)",
+            [t.id, t.name, t.source, t.created_at, JSON.stringify(t.fields)],
+          );
+        });
+        snapshot.records.forEach((r) => {
+          exec(
+            db,
+            "INSERT INTO records (id, template_id, cipher_b64, nonce_b64, created_at) VALUES (?, ?, ?, ?, ?)",
+            [r.id, r.template_id, r.cipher_b64, r.nonce_b64, r.created_at],
+          );
+        });
+        exec(db, "COMMIT");
+      } catch (err) {
+        try {
+          exec(db, "ROLLBACK");
+        } catch (rollbackErr) {
+          // ignore rollback errors
+        }
+        throw err;
+      }
+
+      meta = snapshot.meta;
+      templates = snapshot.templates;
+      records = snapshot.records;
+      key = await deriveKey(passwordValue, meta.salt_b64);
+      return { meta, templates, records };
+    },
     async importSqlite(bytes, strategy = "replace") {
       const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
       const tempDb = new sqlite3.oo1.DB(":memory:", "c");

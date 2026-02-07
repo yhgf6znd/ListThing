@@ -7,16 +7,34 @@ vi.mock("../src/sqlite", () => ({
 import { initSqlite } from "../src/sqlite";
 import { initSqliteStore } from "../src/sqlite-store";
 
-function makeFakeDb(seed) {
+function makeFakeDb(seed, options = {}) {
   const tables = seed || {
     meta: [],
     templates: [],
     records: [],
     merge_log: [],
   };
+  const tx = { active: false, committed: false, rolledBack: false };
 
   const exec = ({ sql, bind = [], rowMode, returnValue }) => {
     const normalized = sql.trim();
+
+    if (normalized.startsWith("BEGIN")) {
+      tx.active = true;
+      return [];
+    }
+
+    if (normalized.startsWith("COMMIT")) {
+      tx.active = false;
+      tx.committed = true;
+      return [];
+    }
+
+    if (normalized.startsWith("ROLLBACK")) {
+      tx.active = false;
+      tx.rolledBack = true;
+      return [];
+    }
 
     if (normalized.startsWith("CREATE TABLE")) {
       return [];
@@ -47,6 +65,13 @@ function makeFakeDb(seed) {
 
     if (normalized.startsWith("SELECT * FROM records")) {
       return [...tables.records];
+    }
+
+    if (
+      options.failOnInsert &&
+      normalized.startsWith("INSERT INTO templates")
+    ) {
+      throw new Error("Insert failed");
     }
 
     if (normalized.startsWith("INSERT INTO templates")) {
@@ -118,6 +143,7 @@ function makeFakeDb(seed) {
   const db = {
     exec,
     __state: tables,
+    __tx: tx,
     close: vi.fn(),
   };
   db.pointer = db;
@@ -504,5 +530,45 @@ describe("sqlite store", () => {
     expect(() => store.importJson(JSON.stringify(incoming), "replace")).toThrow(
       /Unsupported schema version/,
     );
+  });
+
+  it("applies merged snapshots inside a transaction", async () => {
+    const db = makeFakeDb();
+    setupSqlite(db);
+
+    const store = await initSqliteStore("password");
+    const snapshot = JSON.parse(store.exportJson());
+    snapshot.templates.push({
+      id: "new-template",
+      name: "New",
+      source: "custom",
+      created_at: "2024-01-01T00:00:00.000Z",
+      fields: [{ id: "field-1", label: "Field", type: "text" }],
+    });
+
+    await store.applyMergedSnapshot(snapshot);
+
+    expect(db.__tx.committed).toBe(true);
+    expect(store.listTemplates()).toHaveLength(1);
+  });
+
+  it("rolls back when merged snapshot fails", async () => {
+    const db = makeFakeDb(undefined, { failOnInsert: true });
+    setupSqlite(db);
+
+    const store = await initSqliteStore("password");
+    const snapshot = JSON.parse(store.exportJson());
+    snapshot.templates.push({
+      id: "new-template",
+      name: "New",
+      source: "custom",
+      created_at: "2024-01-01T00:00:00.000Z",
+      fields: [{ id: "field-1", label: "Field", type: "text" }],
+    });
+
+    await expect(store.applyMergedSnapshot(snapshot)).rejects.toThrow(
+      /Insert failed/,
+    );
+    expect(db.__tx.rolledBack).toBe(true);
   });
 });

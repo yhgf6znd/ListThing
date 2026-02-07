@@ -4,6 +4,7 @@
 - Wrap merge writes in a transaction.
 - Write templates first, then records.
 - Apply field-level resolutions when conflicts exist.
+- Validate schema version and crypto metadata before applying.
 
 ## Error Handling
 - Roll back on any failed write.

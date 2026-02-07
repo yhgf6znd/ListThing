@@ -690,10 +690,10 @@ function applyJsonMerge() {
   }
 
   if (mode === 'replace' || mode === 'keep-imported') {
-    store.value.importJson(JSON.stringify(pendingJson.value), 'replace');
-    templates.value = store.value.listTemplates().map(normalizeCategory);
-    records.value = store.value.listRecords();
-    refreshRecords();
+  await store.value.applyMergedSnapshot(pendingJson.value);
+  templates.value = store.value.listTemplates().map(normalizeCategory);
+  records.value = store.value.listRecords();
+  refreshRecords();
     importReport.value = formatImportReport(
       {
         mode,
@@ -725,7 +725,7 @@ function applyJsonMerge() {
     templateChoices: templateResolutions.value,
     recordChoices: recordResolutions.value,
   });
-  store.value.importJson(JSON.stringify(merged), 'replace');
+  await store.value.applyMergedSnapshot(merged);
   templates.value = store.value.listTemplates().map(normalizeCategory);
   records.value = store.value.listRecords();
   refreshRecords();
