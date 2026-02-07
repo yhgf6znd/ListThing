@@ -6,7 +6,7 @@
 - `recordsAdded`
 - `templateConflicts`: array of template conflict entries
 - `recordConflicts`: array of record conflict entries
-- `fieldConflicts`: array of field-level conflicts
+- `fieldConflicts`: array of field-level conflicts (template + record fields)
 
 ## Expectations
 - Dry run does not modify any storage.
