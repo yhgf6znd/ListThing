@@ -10,3 +10,4 @@
 - Show number of templates and records imported.
 - Note which merge mode was applied.
 - Keep errors visible until dismissed.
+- Include the active account name in import/export messages.

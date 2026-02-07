@@ -63,6 +63,7 @@
         <p class="muted error" v-if="exportError">{{ exportError }}</p>
         <p class="muted error" v-if="importError">{{ importError }}</p>
         <p class="muted" v-if="importReport">{{ importReport }}</p>
+        <p class="muted" v-if="exportReport">{{ exportReport }}</p>
         <button @click="downloadSqlite">Download SQLite Vault</button>
         <button @click="downloadJson">Download JSON Backup</button>
         <label for="import-sqlite">Import SQLite Vault</label>
@@ -222,6 +223,7 @@ const newTemplateFields = ref([
 const templateError = ref('');
 const importError = ref('');
 const importReport = ref('');
+const exportReport = ref('');
 const exportError = ref('');
 const sqliteStatus = ref('idle');
 const sqliteError = ref('');
@@ -452,6 +454,7 @@ function templateName(id) {
 
 function downloadJson() {
   exportError.value = '';
+  exportReport.value = '';
   const json = store.value.exportJson();
   const blob = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -460,6 +463,7 @@ function downloadJson() {
   a.download = 'listthing-backup.json';
   a.click();
   URL.revokeObjectURL(url);
+  exportReport.value = formatExportReport('JSON');
 }
 
 function safeFileName(value) {
@@ -474,6 +478,7 @@ function safeFileName(value) {
 
 function downloadSqlite() {
   exportError.value = '';
+  exportReport.value = '';
   if (!store.value) {
     exportError.value = 'Unlock the vault to download SQLite.';
     return;
@@ -488,6 +493,7 @@ function downloadSqlite() {
     a.download = `${name}.sqlite`;
     a.click();
     URL.revokeObjectURL(url);
+    exportReport.value = formatExportReport('SQLite');
   } catch (err) {
     exportError.value = err?.message || 'SQLite export failed.';
   }
@@ -496,6 +502,7 @@ function downloadSqlite() {
 async function importJson(event) {
   importError.value = '';
   importReport.value = '';
+  exportReport.value = '';
   const file = event.target.files[0];
   if (!file) return;
   const text = await file.text();
@@ -518,6 +525,7 @@ async function importJson(event) {
 async function importSqliteFile(event) {
   importError.value = '';
   importReport.value = '';
+  exportReport.value = '';
   if (!store.value) {
     importError.value = 'Unlock the vault to import SQLite.';
     return;
@@ -545,7 +553,13 @@ function formatImportReport(report, label) {
   const mode = report.mode || 'replace';
   const templatesAdded = report.templatesAdded ?? 0;
   const recordsAdded = report.recordsAdded ?? 0;
-  return `${label} import (${mode}): ${templatesAdded} templates, ${recordsAdded} records.`;
+  const account = activeAccount.value?.name || 'Unknown account';
+  return `${label} import (${mode}) for ${account}: ${templatesAdded} templates, ${recordsAdded} records.`;
+}
+
+function formatExportReport(label) {
+  const account = activeAccount.value?.name || 'Unknown account';
+  return `${label} export ready for ${account}.`;
 }
 
 function openMergeDoc() {
