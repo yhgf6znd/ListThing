@@ -102,17 +102,17 @@ export async function initStore(password) {
       const { cipherB64, nonceB64 } = await encryptPayload(key, payload);
       const record = {
         id: uuid(),
-        templateId,
-        cipherB64,
-        nonceB64,
-        createdAt: nowIso(),
+        template_id: templateId,
+        cipher_b64: cipherB64,
+        nonce_b64: nonceB64,
+        created_at: nowIso(),
       };
       state.records.push(record);
       saveState(state);
       return record;
     },
     async decryptRecord(record) {
-      return decryptPayload(key, record.cipherB64, record.nonceB64);
+      return decryptPayload(key, record.cipher_b64, record.nonce_b64);
     },
     exportJson() {
       return JSON.stringify(state, null, 2);
@@ -142,7 +142,7 @@ export async function initStore(password) {
           state.records.push({
             ...r,
             id,
-            templateId: remap.get(r.templateId) || r.templateId,
+            template_id: remap.get(r.template_id) || r.template_id,
           });
         });
       }
