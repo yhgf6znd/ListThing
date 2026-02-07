@@ -12,6 +12,7 @@ function makeFakeDb(seed) {
     meta: [],
     templates: [],
     records: [],
+    merge_log: [],
   };
 
   const exec = ({ sql, bind = [], rowMode, returnValue }) => {
@@ -79,6 +80,32 @@ function makeFakeDb(seed) {
     if (normalized.startsWith("DELETE FROM meta")) {
       tables.meta = [];
       return [];
+    }
+
+    if (normalized.startsWith("INSERT INTO merge_log")) {
+      const [
+        id,
+        timestamp,
+        mode,
+        templates_added,
+        records_added,
+        conflict_count,
+        notes,
+      ] = bind;
+      tables.merge_log.push({
+        id,
+        timestamp,
+        mode,
+        templates_added,
+        records_added,
+        conflict_count,
+        notes,
+      });
+      return [];
+    }
+
+    if (normalized.startsWith("SELECT * FROM merge_log")) {
+      return [...tables.merge_log];
     }
 
     if (rowMode === "object" && returnValue === "resultRows") {
@@ -298,6 +325,26 @@ describe("sqlite store", () => {
     await expect(store.importSqlite(new Uint8Array([9, 9, 9]))).rejects.toThrow(
       /Unsupported schema version/,
     );
+  });
+
+  it("exposes merge log helpers", async () => {
+    const db = makeFakeDb();
+    setupSqlite(db);
+
+    const store = await initSqliteStore("password");
+    const entry = store.addMergeLog({
+      id: "log-1",
+      mode: "append",
+      templates_added: 1,
+      records_added: 2,
+      conflict_count: 0,
+      notes: "test",
+    });
+    const logs = store.listMergeLogs();
+
+    expect(entry.id).toBe("log-1");
+    expect(logs).toHaveLength(1);
+    expect(logs[0].mode).toBe("append");
   });
 
   it("keeps local data on keep-local strategy", async () => {

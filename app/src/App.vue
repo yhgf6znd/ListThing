@@ -220,6 +220,20 @@
         </div>
         <p v-else class="muted">No records saved yet.</p>
       </section>
+
+      <section class="card" v-if="unlocked">
+        <h2>Merge Log</h2>
+        <div class="list" v-if="mergeHistory.length">
+          <div v-for="entry in mergeHistory" :key="entry.id" class="card compact">
+            <strong>{{ entry.mode }}</strong>
+            <p class="muted">{{ entry.timestamp }}</p>
+            <p class="muted">Templates: {{ entry.templates_added }} · Records: {{ entry.records_added }}</p>
+            <p class="muted">Conflicts: {{ entry.conflict_count }}</p>
+            <p class="muted" v-if="entry.notes">{{ entry.notes }}</p>
+          </div>
+        </div>
+        <p v-else class="muted">No merges logged yet.</p>
+      </section>
     </main>
   </div>
 </template>
@@ -267,6 +281,7 @@ const mergeError = ref('');
 const pendingJson = ref(null);
 const templateResolutions = ref({});
 const recordResolutions = ref({});
+const mergeHistory = ref([]);
 const sqliteStatus = ref('idle');
 const sqliteError = ref('');
 const storeError = ref('');
@@ -350,6 +365,7 @@ async function unlock() {
     store.value = await initSqliteStore(password.value, { dbName: activeAccount.value.db_name });
     templates.value = store.value.listTemplates().map(normalizeCategory);
     records.value = store.value.listRecords();
+    mergeHistory.value = store.value.listMergeLogs();
     await refreshRecords();
     unlocked.value = true;
     viewState.value = VIEW_STATES.UNLOCKED;
@@ -660,6 +676,14 @@ function applyJsonMerge() {
       { mode, templatesAdded: 0, recordsAdded: 0 },
       'JSON'
     );
+    store.value.addMergeLog({
+      mode,
+      templates_added: 0,
+      records_added: 0,
+      conflict_count: mergePreview.value?.templateConflicts?.length || 0,
+      notes: 'JSON merge: keep-local',
+    });
+    mergeHistory.value = store.value.listMergeLogs();
     mergePreview.value = null;
     pendingJson.value = null;
     return;
@@ -678,6 +702,14 @@ function applyJsonMerge() {
       },
       'JSON'
     );
+    store.value.addMergeLog({
+      mode,
+      templates_added: templates.value.length,
+      records_added: records.value.length,
+      conflict_count: mergePreview.value?.templateConflicts?.length || 0,
+      notes: 'JSON merge: replace',
+    });
+    mergeHistory.value = store.value.listMergeLogs();
     mergePreview.value = null;
     pendingJson.value = null;
     return;
@@ -705,6 +737,14 @@ function applyJsonMerge() {
     },
     'JSON'
   );
+  store.value.addMergeLog({
+    mode: 'resolved-merge',
+    templates_added: merged.templates.length,
+    records_added: merged.records.length,
+    conflict_count: mergePreview.value?.templateConflicts?.length || 0,
+    notes: 'JSON merge: conflict resolution applied',
+  });
+  mergeHistory.value = store.value.listMergeLogs();
   mergePreview.value = null;
   pendingJson.value = null;
 }

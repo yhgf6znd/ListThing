@@ -12,6 +12,7 @@ import {
   META_SELECT_SQL,
   buildMetaInsert,
 } from "./sqlite-schema";
+import { ensureMergeLogTable, addMergeLog, listMergeLogs } from "./merge-log";
 
 const DEFAULT_KDF_PARAMS = {
   algorithm: "PBKDF2",
@@ -103,6 +104,7 @@ export async function initSqliteStore(password, options = {}) {
   }
   const dbName = options.dbName || "listthing.sqlite";
   const db = new sqlite3.oo1.DB(dbName, "c");
+  ensureMergeLogTable(db);
 
   let meta = await ensureSchema(db);
   let templates = hydrateTemplates(
@@ -114,6 +116,8 @@ export async function initSqliteStore(password, options = {}) {
 
   const passwordValue = password;
   let key = await deriveKey(passwordValue, meta.salt_b64);
+
+  ensureMergeLogTable(db);
 
   function loadStateFromDb() {
     const metaRow = queryOne(db, META_SELECT_SQL);
@@ -182,6 +186,15 @@ export async function initSqliteStore(password, options = {}) {
   return {
     getMeta() {
       return meta;
+    },
+    getDb() {
+      return db;
+    },
+    listMergeLogs() {
+      return listMergeLogs(db);
+    },
+    addMergeLog(entry) {
+      return addMergeLog(db, entry);
     },
     listTemplates() {
       return [...templates];
