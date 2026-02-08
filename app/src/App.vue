@@ -896,7 +896,7 @@ function updateRecordResolution(id, value) {
   recordResolutions.value = { ...recordResolutions.value, [id]: value };
 }
 
-function applyJsonMerge() {
+async function applyJsonMerge() {
   mergeError.value = '';
   if (!pendingJson.value || !store.value) return;
   const mode = mergePreview.value?.mode || mergeStrategy.value;
@@ -929,10 +929,10 @@ function applyJsonMerge() {
   }
 
   if (mode === 'replace' || mode === 'keep-imported') {
-  await store.value.applyMergedSnapshot(pendingJson.value);
-  templates.value = store.value.listTemplates().map(normalizeCategory);
-  records.value = store.value.listRecords();
-  refreshRecords();
+    await store.value.applyMergedSnapshot(pendingJson.value);
+    templates.value = store.value.listTemplates().map(normalizeCategory);
+    records.value = store.value.listRecords();
+    refreshRecords();
     importReport.value = formatImportReport(
       {
         mode,
