@@ -13,6 +13,7 @@ import {
   buildMetaInsert,
 } from "./sqlite-schema";
 import { ensureMergeLogTable, addMergeLog, listMergeLogs } from "./merge-log";
+import { ensureAuditLogTable, addAuditLog, listAuditLogs } from "./audit-log";
 
 const DEFAULT_KDF_PARAMS = {
   algorithm: "PBKDF2",
@@ -106,6 +107,7 @@ export async function initSqliteStore(password, options = {}) {
   const dbName = options.dbName || "listthing.sqlite";
   const db = new sqlite3.oo1.DB(dbName, "c");
   ensureMergeLogTable(db);
+  ensureAuditLogTable(db);
 
   let meta = await ensureSchema(db);
   let templates = hydrateTemplates(
@@ -119,6 +121,7 @@ export async function initSqliteStore(password, options = {}) {
   let key = await deriveKey(passwordValue, meta.salt_b64);
 
   ensureMergeLogTable(db);
+  ensureAuditLogTable(db);
 
   function loadStateFromDb() {
     const metaRow = queryOne(db, META_SELECT_SQL);
@@ -197,6 +200,12 @@ export async function initSqliteStore(password, options = {}) {
     addMergeLog(entry) {
       return addMergeLog(db, entry);
     },
+    listAuditLogs() {
+      return listAuditLogs(db);
+    },
+    addAuditLog(entry) {
+      return addAuditLog(db, entry);
+    },
     listTemplates() {
       return [...templates];
     },
@@ -218,6 +227,12 @@ export async function initSqliteStore(password, options = {}) {
         ],
       );
       templates = [...templates, full];
+      addAuditLog(db, {
+        action: "create",
+        entity_type: "template",
+        entity_id: full.id,
+        summary: `Created template ${full.name}`,
+      });
       return full;
     },
     async updateTemplateAndMigrate(templateId, updates) {
@@ -285,6 +300,12 @@ export async function initSqliteStore(password, options = {}) {
         template.id === templateId ? nextTemplate : template,
       );
       records = [...records];
+      addAuditLog(db, {
+        action: "update",
+        entity_type: "template",
+        entity_id: templateId,
+        summary: `Updated template ${nextTemplate.name}`,
+      });
       return {
         template: nextTemplate,
         migrated: records.filter((record) => record.template_id === templateId)
@@ -322,6 +343,12 @@ export async function initSqliteStore(password, options = {}) {
         ],
       );
       records = [...records, record];
+      addAuditLog(db, {
+        action: "create",
+        entity_type: "record",
+        entity_id: record.id,
+        summary: `Created record for template ${templateId}`,
+      });
       return record;
     },
     async decryptRecord(record) {

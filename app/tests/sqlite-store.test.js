@@ -13,6 +13,7 @@ function makeFakeDb(seed, options = {}) {
     templates: [],
     records: [],
     merge_log: [],
+    audit_log: [],
   };
   const tx = { active: false, committed: false, rolledBack: false };
 
@@ -123,6 +124,27 @@ function makeFakeDb(seed, options = {}) {
     if (normalized.startsWith("DELETE FROM meta")) {
       tables.meta = [];
       return [];
+    }
+
+    if (normalized.startsWith("CREATE TABLE IF NOT EXISTS audit_log")) {
+      return [];
+    }
+
+    if (normalized.startsWith("INSERT INTO audit_log")) {
+      const [id, timestamp, action, entity_type, entity_id, summary] = bind;
+      tables.audit_log.push({
+        id,
+        timestamp,
+        action,
+        entity_type,
+        entity_id,
+        summary,
+      });
+      return [];
+    }
+
+    if (normalized.startsWith("SELECT * FROM audit_log")) {
+      return [...tables.audit_log];
     }
 
     if (normalized.startsWith("INSERT INTO merge_log")) {

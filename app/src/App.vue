@@ -300,6 +300,18 @@
         </div>
         <p v-else class="muted">No merges logged yet.</p>
       </section>
+
+      <section class="card" v-if="unlocked">
+        <h2>Audit Log</h2>
+        <div class="list" v-if="auditLog.length">
+          <div v-for="entry in auditLog" :key="entry.id" class="card compact">
+            <strong>{{ entry.action }} · {{ entry.entity_type }}</strong>
+            <p class="muted">{{ entry.timestamp }}</p>
+            <p class="muted" v-if="entry.summary">{{ entry.summary }}</p>
+          </div>
+        </div>
+        <p v-else class="muted">No audit entries yet.</p>
+      </section>
     </main>
   </div>
 </template>
@@ -337,6 +349,7 @@ const selectedTemplateFilter = ref('');
 const tagFilter = ref('');
 const tagInput = ref('');
 const recordTags = ref([]);
+const auditLog = ref([]);
 
 const selectedPreset = ref('');
 const newTemplateName = ref('');
@@ -486,6 +499,7 @@ async function unlock() {
     templates.value = store.value.listTemplates().map(normalizeCategory);
     records.value = store.value.listRecords();
     mergeHistory.value = store.value.listMergeLogs();
+    auditLog.value = store.value.listAuditLogs();
     await refreshRecords();
     unlocked.value = true;
     lockMessage.value = '';
@@ -659,6 +673,7 @@ async function saveTemplateEdit() {
     });
     templates.value = store.value.listTemplates().map(normalizeCategory);
     records.value = store.value.listRecords();
+    auditLog.value = store.value.listAuditLogs();
     await refreshRecords();
     cancelTemplateEdit();
   } catch (err) {
@@ -680,6 +695,7 @@ async function saveRecord() {
   tagInput.value = '';
   newRecord.value = {};
   records.value = store.value.listRecords();
+  auditLog.value = store.value.listAuditLogs();
   await refreshRecords();
 }
 
