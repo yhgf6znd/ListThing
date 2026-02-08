@@ -75,6 +75,7 @@ Detailed task breakdown lives in `doc/phase6`.
 5. Add audit/logging for local-only changes.
 
 ## Phase 7: Testing & Release
+Detailed task breakdown lives in `doc/phase7`.
 1. Unit tests for crypto, KDF, and serialization.
 2. Integration tests for SQLite export/import.
 3. UX testing on desktop and mobile.
